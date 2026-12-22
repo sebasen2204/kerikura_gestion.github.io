@@ -2,10 +2,13 @@ import React, { useMemo, useState } from 'react';
 import {
   CheckCircle2,
   ClipboardList,
+  DownloadCloud,
   Flame,
+  Loader2,
   MessageCircle,
   PackageCheck,
   ReceiptText,
+  Settings,
   Trash2,
   Truck,
 } from 'lucide-react';
@@ -17,7 +20,13 @@ import {
   FULFILLMENT_LABELS,
   FULFILLMENT_ORDER,
 } from '../utils/bakeryLogic';
-import { ConfirmDialog } from '../components/Modal';
+import {
+  DEFAULT_PEDIDOS_QR_URL,
+  fetchQROrders,
+  loadQRConfig,
+  saveQRConfig,
+} from '../utils/qrOrdersSync';
+import { ConfirmDialog, Modal } from '../components/Modal';
 
 interface PedidosViewProps {
   state: AppState;
@@ -25,6 +34,8 @@ interface PedidosViewProps {
   onViewConfirm: (pedido: Pedido) => void;
   onDeleteOrder: (id: string) => void;
   onNavigateToProduction: () => void;
+  onImportQROrders: (orders: Pedido[]) => number;
+  onToast: (message: string, kind?: 'success' | 'error' | 'info' | 'warning') => void;
 }
 
 const STATUS_STYLE: Record<FulfillmentStatus, string> = {
@@ -54,9 +65,67 @@ export const PedidosView: React.FC<PedidosViewProps> = ({
   onViewConfirm,
   onDeleteOrder,
   onNavigateToProduction,
+  onImportQROrders,
+  onToast,
 }) => {
   const [filter, setFilter] = useState<'todos' | FulfillmentStatus>('todos');
   const [deleteTarget, setDeleteTarget] = useState<Pedido | null>(null);
+  const [showQRConfig, setShowQRConfig] = useState(false);
+  const [qrLoading, setQrLoading] = useState(false);
+  const [qrUrl, setQrUrl] = useState(() => loadQRConfig().url);
+  const [qrPin, setQrPin] = useState(() => loadQRConfig().pin);
+
+  const runFetchQR = async (urlToUse: string, pinToUse: string) => {
+    if (!navigator.onLine) {
+      onToast('Sin conexión a internet para traer Pedidos QR.', 'warning');
+      return;
+    }
+    if (!pinToUse.trim()) {
+      setShowQRConfig(true);
+      onToast('Ingresa tu clave OWNER_PIN de Pedidos_QR.gs para conectar.', 'info');
+      return;
+    }
+    setQrLoading(true);
+    try {
+      const fetched = await fetchQROrders(
+        { url: urlToUse, pin: pinToUse },
+        state.catalog,
+        state.bcv
+      );
+      if (fetched.length === 0) {
+        onToast('No se encontraron pedidos en la pestaña Pedidos_QR.', 'info');
+        return;
+      }
+      const addedCount = onImportQROrders(fetched);
+      if (addedCount > 0) {
+        onToast(
+          `+${addedCount} pedido(s) nuevo(s) importado(s) desde Pedidos QR`,
+          'success'
+        );
+      } else {
+        onToast('Todo al día: los pedidos QR ya estaban importados.', 'info');
+      }
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'No se pudieron traer los Pedidos QR.';
+      onToast(msg, 'error');
+    } finally {
+      setQrLoading(false);
+    }
+  };
+
+  const handleSaveQRAndFetch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanedUrl = qrUrl.trim() || DEFAULT_PEDIDOS_QR_URL;
+    const cleanedPin = qrPin.trim();
+    saveQRConfig({ url: cleanedUrl, pin: cleanedPin });
+    setQrUrl(cleanedUrl);
+    setQrPin(cleanedPin);
+    setShowQRConfig(false);
+    await runFetchQR(cleanedUrl, cleanedPin);
+  };
 
   const counts = useMemo(() => {
     const map: Record<FulfillmentStatus, number> = {
@@ -96,14 +165,40 @@ export const PedidosView: React.FC<PedidosViewProps> = ({
             Solo los pedidos en <strong className="text-cacao">Confirmado</strong> suman bandejas en Producción. Al marcarlos como <strong className="text-cancha">Entregado</strong> salen automáticamente de la tanda.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={onNavigateToProduction}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-cacao hover:bg-cacao/90 text-dorado px-3.5 py-2 text-xs font-semibold shadow-sm cursor-pointer whitespace-nowrap shrink-0"
-        >
-          <Flame className="h-3.5 w-3.5" />
-          Ver bandejas en Producción ({counts.confirmado})
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center rounded-lg shadow-sm overflow-hidden border border-cancha/30">
+            <button
+              type="button"
+              disabled={qrLoading}
+              onClick={() => runFetchQR(qrUrl, qrPin)}
+              className="inline-flex items-center gap-1.5 bg-cancha hover:bg-cancha/90 disabled:opacity-60 text-tiza px-3.5 py-2 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+            >
+              {qrLoading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <DownloadCloud className="h-3.5 w-3.5" />
+              )}
+              {qrLoading ? 'Trayendo QR...' : 'Traer Pedidos QR'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowQRConfig(true)}
+              title="Configurar conexión Pedidos QR"
+              aria-label="Configurar conexión Pedidos QR"
+              className="inline-flex items-center justify-center bg-cancha/90 hover:bg-cancha text-tiza px-2.5 py-2 border-l border-tiza/20 cursor-pointer shrink-0"
+            >
+              <Settings className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={onNavigateToProduction}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-cacao hover:bg-cacao/90 text-dorado px-3.5 py-2 text-xs font-semibold shadow-sm cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Flame className="h-3.5 w-3.5" />
+            Ver bandejas en Producción ({counts.confirmado})
+          </button>
+        </div>
       </div>
 
       {/* Status KPI Strip */}
@@ -183,7 +278,7 @@ export const PedidosView: React.FC<PedidosViewProps> = ({
               Sin pedidos en «{filter === 'todos' ? 'Todos' : FULFILLMENT_LABELS[filter]}»
             </p>
             <p className="text-xs text-cacao/60">
-              Registra un pedido nuevo con el botón + Nuevo Pedido o cambia el filtro.
+              Pulsa <strong className="text-cancha">Traer Pedidos QR</strong>, registra uno con + Nuevo Pedido o cambia el filtro.
             </p>
           </div>
         ) : (
@@ -196,7 +291,7 @@ export const PedidosView: React.FC<PedidosViewProps> = ({
                 : null;
             const socio = state.socios.find((s) => s.id === pedido.socioId);
             const wa = buildWhatsAppMessage(pedido, state.pagoMovilInfo, state.bcv);
-            const shortId = pedido.id.replace('ped_', '');
+            const shortId = pedido.id.replace('ped_qr_', '').replace('ped_', '');
 
             return (
               <article
@@ -209,6 +304,11 @@ export const PedidosView: React.FC<PedidosViewProps> = ({
                       <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold ${STATUS_STYLE[currentStatus]}`}>
                         {FULFILLMENT_LABELS[currentStatus]}
                       </span>
+                      {pedido.id.startsWith('ped_qr_') && (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-cancha/15 text-cancha">
+                          QR
+                        </span>
+                      )}
                       <h3 className="font-display text-base font-bold text-cacao">
                         {pedido.client}
                       </h3>
@@ -308,6 +408,66 @@ export const PedidosView: React.FC<PedidosViewProps> = ({
           })
         )}
       </div>
+
+      <Modal
+        open={showQRConfig}
+        title="Conectar Pedidos QR"
+        subtitle="Se guarda solo en este dispositivo (no se expone en GitHub)"
+        onClose={() => setShowQRConfig(false)}
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={handleSaveQRAndFetch} className="space-y-4">
+          <div className="space-y-1.5">
+            <label htmlFor="qr-script-url" className="block text-xs font-semibold text-cacao">
+              URL de Apps Script (Pedidos_QR)
+            </label>
+            <input
+              id="qr-script-url"
+              type="url"
+              required
+              value={qrUrl}
+              onChange={(e) => setQrUrl(e.target.value)}
+              placeholder="https://script.google.com/macros/s/.../exec"
+              className="w-full rounded-lg border border-cacao/20 bg-white px-3 py-2 text-xs text-cacao focus:border-dorado focus:outline-none"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="qr-owner-pin" className="block text-xs font-semibold text-cacao">
+              Tu clave OWNER_PIN
+            </label>
+            <input
+              id="qr-owner-pin"
+              type="password"
+              required
+              value={qrPin}
+              onChange={(e) => setQrPin(e.target.value)}
+              placeholder="La misma clave de tu Pedidos_QR.gs"
+              className="w-full rounded-lg border border-cacao/20 bg-white px-3 py-2 text-xs text-cacao focus:border-dorado focus:outline-none"
+            />
+            <p className="text-[11px] text-cacao/60">
+              Los pedidos QR ya importados nunca se duplican al volver a presionar el botón.
+            </p>
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setShowQRConfig(false)}
+              className="px-4 py-2 text-xs font-semibold rounded-lg border border-cacao/20 text-cacao hover:bg-cacao/5 cursor-pointer"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-cancha hover:bg-cancha/90 text-tiza cursor-pointer"
+            >
+              <DownloadCloud className="h-3.5 w-3.5" />
+              Guardar y traer pedidos
+            </button>
+          </div>
+        </form>
+      </Modal>
 
       <ConfirmDialog
         open={!!deleteTarget}

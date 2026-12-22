@@ -254,6 +254,37 @@ export default function App() {
     }
   };
 
+  const handleImportQROrders = (incoming: Pedido[]): number => {
+    const existingIds = new Set(state.pedidos.map((p) => p.id));
+    const freshOrders = incoming.filter((p) => !existingIds.has(p.id));
+    if (freshOrders.length === 0) return 0;
+
+    setState((prev) => {
+      const prevIds = new Set(prev.pedidos.map((p) => p.id));
+      const toAdd = incoming.filter((p) => !prevIds.has(p.id));
+      if (toAdd.length === 0) return prev;
+
+      const newEntregas: Entrega[] = toAdd.map((pedido, idx) => ({
+        id: `ent_qr_${Date.now().toString().slice(-5)}_${idx}`,
+        date: pedido.date,
+        window: 'Por confirmar',
+        zone: pedido.zone,
+        client: pedido.client,
+        summary: pedido.items.map((i) => `${i.qty}x ${i.name}`).join(' · '),
+        socioId: pedido.socioId ?? '',
+        done: pedido.fulfillmentStatus === 'entregado',
+      }));
+
+      return {
+        ...prev,
+        pedidos: [...toAdd, ...prev.pedidos],
+        entregas: [...newEntregas, ...prev.entregas],
+      };
+    });
+
+    return freshOrders.length;
+  };
+
   const handleDeleteOrder = (id: string) => {
     setState((prev) => ({
       ...prev,
@@ -640,6 +671,8 @@ export default function App() {
             onViewConfirm={(pedido) => setConfirmOrder(pedido)}
             onDeleteOrder={handleDeleteOrder}
             onNavigateToProduction={() => setActiveTab('produccion')}
+            onImportQROrders={handleImportQROrders}
+            onToast={pushToast}
           />
         )}
 
