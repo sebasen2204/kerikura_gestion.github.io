@@ -1,0 +1,16 @@
+KE RIKURA · GESTIÓN INTEGRAL (LISTO PARA GITHUB PAGES)
+======================================================
+
+Este paquete es tu app de Google AI Studio ya limpia y configurada
+para que GitHub la compile y publique automáticamente (sin tener
+que instalar nada en tu computadora).
+
+Pasos para subirla a GitHub:
+1. Descomprime este archivo ZIP en tu computadora.
+2. En GitHub, entra a tu repositorio (o crea uno nuevo llamado por ej. kerikura-app).
+3. Sube todo el contenido descomprimido (incluyendo la carpeta oculta .github/workflows/deploy.yml)
+   y haz Commit changes en la rama "main".
+4. En tu repositorio ve a Settings > Pages > Build and deployment > Source:
+   selecciona "GitHub Actions".
+5. En 1-2 minutos, GitHub compilará y publicará tu app automáticamente
+   con su logo oficial y soporte PWA para instalarla en tu teléfono/iPad.
