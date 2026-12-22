@@ -180,9 +180,12 @@ export async function fetchQROrders(
   }
 
   const separator = baseUrl.includes('?') ? '&' : '?';
-  const requestUrl = `${baseUrl}${separator}action=list&pin=${encodeURIComponent(pin)}`;
+  const requestUrl = `${baseUrl}${separator}action=listar_pedidos&pin=${encodeURIComponent(pin)}`;
 
-  const res = await fetch(requestUrl, { method: 'GET' });
+  const res = await fetch(requestUrl, {
+    method: 'GET',
+    redirect: 'follow',
+  });
   if (!res.ok) {
     throw new Error(`El servidor respondió con error HTTP ${res.status}.`);
   }
@@ -193,7 +196,7 @@ export async function fetchQROrders(
     json = JSON.parse(text);
   } catch {
     throw new Error(
-      'Apps Script no devolvió JSON válido. Revisa que Pedidos_QR.gs tenga la implementación actualizada.'
+      'Apps Script no devolvió JSON válido. Verifica que Pedidos_QR.gs tenga acceso en "Cualquier usuario".'
     );
   }
 
@@ -209,8 +212,8 @@ export async function fetchQROrders(
     rows = json;
   } else if (json && typeof json === 'object') {
     const obj = json as Record<string, unknown>;
-    if (Array.isArray(obj.orders)) rows = obj.orders;
-    else if (Array.isArray(obj.pedidos)) rows = obj.pedidos;
+    if (Array.isArray(obj.pedidos)) rows = obj.pedidos;
+    else if (Array.isArray(obj.orders)) rows = obj.orders;
     else if (Array.isArray(obj.data)) rows = obj.data;
     else if (Array.isArray(obj.rows)) rows = obj.rows;
   }
@@ -221,29 +224,29 @@ export async function fetchQROrders(
     const row = rawRow as Record<string, unknown>;
 
     const rawCode = String(
-      getField(row, 'Codigo', 'codigo', 'code', 'id') ?? ''
+      getField(row, 'code', 'Codigo', 'codigo', 'id') ?? ''
     ).trim();
     const client = String(
-      getField(row, 'Cliente', 'cliente', 'client', 'name') ?? ''
+      getField(row, 'customer', 'Cliente', 'cliente', 'client', 'name') ?? ''
     ).trim();
     if (!rawCode && !client) continue;
 
     const id = rawCode ? `ped_qr_${rawCode}` : `ped_qr_${Date.now()}_${result.length}`;
-    const dateISO = normalizeDateISO(getField(row, 'Fecha', 'fecha', 'date'));
-    const rawHora = String(getField(row, 'Hora', 'hora', 'time') ?? '').trim();
-    const phone = String(getField(row, 'Telefono', 'telefono', 'phone') ?? '').trim();
-    const zone = String(getField(row, 'Zona', 'zona', 'zone') ?? 'Por coordinar').trim();
-    const notaRaw = String(getField(row, 'Nota', 'nota', 'notes', 'observacion') ?? '').trim();
+    const dateISO = normalizeDateISO(getField(row, 'date', 'Fecha', 'fecha'));
+    const rawHora = String(getField(row, 'time', 'Hora', 'hora') ?? '').trim();
+    const phone = String(getField(row, 'phone', 'Telefono', 'telefono') ?? '').trim();
+    const zone = String(getField(row, 'zone', 'Zona', 'zona') ?? 'Por coordinar').trim();
+    const notaRaw = String(getField(row, 'note', 'Nota', 'nota', 'notes', 'observacion') ?? '').trim();
     const totalFromSheet = Number(
-      String(getField(row, 'Total_USD', 'totalUsd', 'total_usd', 'total') ?? 0).replace(',', '.')
+      String(getField(row, 'totalUsd', 'Total_USD', 'total_usd', 'total') ?? 0).replace(',', '.')
     );
-    const method = mapPaymentMethod(getField(row, 'Metodo', 'metodo', 'method'));
+    const method = mapPaymentMethod(getField(row, 'method', 'Metodo', 'metodo'));
     const fulfillmentStatus = mapFulfillmentStatus(
-      getField(row, 'Estado', 'estado', 'status')
+      getField(row, 'status', 'Estado', 'estado')
     );
 
     const { items, computedCostUsd, computedTotalUsd } = parseOrderItems(
-      getField(row, 'Items_JSON', 'items_json', 'itemsJson', 'items', 'productos'),
+      getField(row, 'items', 'Items_JSON', 'items_json', 'itemsJson', 'productos'),
       catalog,
       Number.isFinite(totalFromSheet) && totalFromSheet > 0 ? totalFromSheet : 0
     );
