@@ -253,6 +253,15 @@ export default function App() {
     } else {
       pushToast(`Pedido movido a "${FULFILLMENT_LABELS[fulfillmentStatus]}"`, 'success');
     }
+    if (id.startsWith('ped_qr_')) {
+      void pushQROrderStatus(id, fulfillmentStatus).then((res) => {
+        if (res.ok) {
+          pushToast(`Cliente actualizado: "${res.estado}"`, 'success');
+        } else {
+          pushToast(`No se pudo avisar al cliente: ${res.error}`, 'error');
+        }
+      });
+    }
   };
 
   const handleImportQROrders = (incoming: Pedido[]): number => {
