@@ -33,6 +33,7 @@ import {
   ShoppingListItem,
   syncCatalogCosts,
 } from './utils/bakeryLogic';
+import { pushQROrderStatus } from './utils/qrOrdersSync';
 import { Header } from './components/Header';
 import { NewOrderModal } from './components/NewOrderModal';
 import { OrderConfirmModal } from './components/OrderConfirmModal';
