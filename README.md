@@ -1,20 +1,8 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# Ke Rikura · Gestión Integral
 
-# Run and deploy your AI Studio app
+Versión lista para GitHub Pages (archivo único `index.html`, sin necesidad de compilar ni ejecutar `npm`).
 
-This contains everything you need to run your app locally.
-
-View your app in AI Studio: https://ai.studio/apps/b146521b-a5da-4d2d-8d6e-1c9196847c75
-
-## Run Locally
-
-**Prerequisites:**  Node.js
-
-
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+## Cómo subir a GitHub Pages
+1. Descomprime este `.zip`.
+2. Sube `index.html` y los iconos (`.png`, `.svg`) a la raíz de tu repositorio en GitHub.
+3. En **Settings → Pages**, selecciona la rama `main` y la carpeta `/ (root)` y guarda.
