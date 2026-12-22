@@ -143,7 +143,60 @@ function parseOrderItems(
     computedTotalUsd += unitPriceUsd * qty;
     computedCostUsd += unitCostUsd * qty;
   }
+const SHEET_STATUS_MAP: Record<FulfillmentStatus, string> = {
+  confirmado: 'Confirmado',
+  en_produccion: 'En proceso',
+  en_camino: 'En entrega',
+  entregado: 'Entregado',
+};
 
+export async function pushQROrderStatus(
+  orderId: string,
+  fulfillmentStatus: FulfillmentStatus
+): Promise<{ ok: boolean; estado: string; error?: string }> {
+  const codigo = orderId.replace('ped_qr_', '').trim().toUpperCase();
+  const estado = SHEET_STATUS_MAP[fulfillmentStatus] ?? 'Confirmado';
+  const { url, pin } = loadQRConfig();
+
+  if (!url || !pin) {
+    return {
+      ok: false,
+      estado,
+      error: 'Configura tu URL y OWNER_PIN en el botón ⚙️ de Pedidos QR.',
+    };
+  }
+
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      redirect: 'follow',
+      body: JSON.stringify({
+        action: 'actualizar_estado',
+        pin,
+        codigo,
+        estado,
+      }),
+    });
+
+    if (!res.ok) {
+      return { ok: false, estado, error: `HTTP ${res.status}` };
+    }
+
+    const data = (await res.json()) as { ok?: boolean; error?: string };
+    if (data && data.ok === false) {
+      return { ok: false, estado, error: data.error || 'No se pudo actualizar en Sheets.' };
+    }
+
+    return { ok: true, estado };
+  } catch (err) {
+    return {
+      ok: false,
+      estado,
+      error: err instanceof Error ? err.message : 'Error de conexión.',
+    };
+  }
+}
   if (items.length === 0) {
     const label = typeof rawItems === 'string' && rawItems.trim() ? rawItems.trim() : 'Pedido QR';
     items.push({
