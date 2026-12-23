@@ -1,8 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { AlertTriangle, Edit3, History, Package, Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, Cookie, Edit3, History, ListPlus, Package, Plus, Trash2 } from 'lucide-react';
 import { AppState, InventarioItem, UnitType } from '../types';
 import { calcMaxBatchesForRecipe, fmtBsExact } from '../utils/bakeryLogic';
-import { convertToBaseQty, formatBaseQty, getTodayISO } from '../data/defaultState';
+import { convertToBaseQty, formatBaseQty, getTodayISO, normalizeName } from '../data/defaultState';
 import { ConfirmDialog, Modal } from '../components/Modal';
 
 interface InventarioViewProps {
@@ -10,6 +10,7 @@ interface InventarioViewProps {
   onSaveItem: (item: InventarioItem, reason: string) => void;
   onDeleteItem: (id: string) => void;
   onAdjustStock: (id: string, delta: number, reason: string) => void;
+  onLoadBaseFromRecipes: () => void;
 }
 
 export const InventarioView: React.FC<InventarioViewProps> = ({
@@ -17,12 +18,14 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
   onSaveItem,
   onDeleteItem,
   onAdjustStock,
+  onLoadBaseFromRecipes,
 }) => {
   const [search, setSearch] = useState('');
   const [onlyLow, setOnlyLow] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState<InventarioItem | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<InventarioItem | null>(null);
+  const [whatCanMakeItem, setWhatCanMakeItem] = useState<InventarioItem | null>(null);
 
   // Modal fields
   const [name, setName] = useState('');
@@ -117,14 +120,24 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
             Normaliza unidades automáticamente (kg → g, L → ml) y calcula cuántos lotes alcanza tu stock.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={openCreate}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-cereza hover:bg-cereza/90 text-tiza px-4 py-2 text-xs sm:text-sm font-semibold shadow-sm cursor-pointer"
-        >
-          <Plus className="h-4 w-4" />
-          Nuevo insumo
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={onLoadBaseFromRecipes}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-cancha/40 bg-cancha/10 hover:bg-cancha/20 text-cancha px-3.5 py-2 text-xs sm:text-sm font-semibold cursor-pointer"
+          >
+            <ListPlus className="h-4 w-4" />
+            Cargar lista base de recetas
+          </button>
+          <button
+            type="button"
+            onClick={openCreate}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-cereza hover:bg-cereza/90 text-tiza px-4 py-2 text-xs sm:text-sm font-semibold shadow-sm cursor-pointer"
+          >
+            <Plus className="h-4 w-4" />
+            Nuevo insumo
+          </button>
+        </div>
       </div>
 
       {/* Max batches capacity cards */}
@@ -255,6 +268,15 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
                             className="px-2 py-1 rounded border border-cacao/15 bg-white hover:bg-crema font-bold tabular-nums cursor-pointer"
                           >
                             +{step}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setWhatCanMakeItem(item)}
+                            title="¿Qué puedo hacer con este insumo?"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded border border-dorado/60 bg-dorado/15 hover:bg-dorado/30 text-cacao font-semibold cursor-pointer whitespace-nowrap"
+                          >
+                            <Cookie className="h-3 w-3" />
+                            ¿Qué hago?
                           </button>
                           <button
                             type="button"
@@ -452,6 +474,79 @@ export const InventarioView: React.FC<InventarioViewProps> = ({
             </button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        open={!!whatCanMakeItem}
+        title={whatCanMakeItem ? `¿Qué hago con ${whatCanMakeItem.name}?` : ''}
+        subtitle={
+          whatCanMakeItem
+            ? `Stock disponible: ${formatBaseQty(whatCanMakeItem.qty, whatCanMakeItem.unit)}`
+            : ''
+        }
+        onClose={() => setWhatCanMakeItem(null)}
+        maxWidthClass="max-w-lg"
+      >
+        {whatCanMakeItem && (() => {
+          const itemKey = `${normalizeName(whatCanMakeItem.name)}__${convertToBaseQty(whatCanMakeItem.qty, whatCanMakeItem.unit).unit}`;
+          const itemBase = convertToBaseQty(whatCanMakeItem.qty, whatCanMakeItem.unit);
+          const uses = state.recipes
+            .map((r) => {
+              const ing = r.ingredients.find((i) => {
+                const b = convertToBaseQty(i.usedQty, i.unit);
+                return `${normalizeName(i.name)}__${b.unit}` === itemKey;
+              });
+              if (!ing) return null;
+              const reqBase = convertToBaseQty(ing.usedQty, ing.unit);
+              const batchesThis = reqBase.qty > 0 ? Math.floor(itemBase.qty / reqBase.qty) : 0;
+              const fullCheck = calcMaxBatchesForRecipe(r, state.inventario);
+              return { recipe: r, reqBase, batchesThis, fullCheck };
+            })
+            .filter(Boolean) as Array<{
+              recipe: typeof state.recipes[number];
+              reqBase: { qty: number; unit: UnitType };
+              batchesThis: number;
+              fullCheck: ReturnType<typeof calcMaxBatchesForRecipe>;
+            }>;
+
+          if (uses.length === 0) {
+            return (
+              <p className="text-xs text-cacao/70 py-2">
+                Este insumo no aparece en ninguna receta actual todavía.
+              </p>
+            );
+          }
+
+          return (
+            <div className="space-y-2.5">
+              {uses.map(({ recipe, reqBase, batchesThis, fullCheck }) => (
+                <div
+                  key={recipe.id}
+                  className="rounded-xl border border-cacao/15 bg-crema/40 p-3 flex items-center justify-between gap-3"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-cacao">{recipe.name}</p>
+                    <p className="text-[11px] text-cacao/65">
+                      Usa {formatBaseQty(reqBase.qty, reqBase.unit)} por lote · Con todo el inventario:{' '}
+                      <strong>{fullCheck.maxBatches} lote(s)</strong>
+                      {fullCheck.limitingIngredient ? ` (limita: ${fullCheck.limitingIngredient})` : ''}
+                    </p>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <span
+                      className={`font-display text-lg font-bold tabular-nums ${
+                        batchesThis > 0 ? 'text-cancha' : 'text-cereza'
+                      }`}
+                    >
+                      {batchesThis}
+                    </span>
+                    <p className="text-[10px] text-cacao/60">lote(s) con este</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          );
+        })()}
       </Modal>
 
       <ConfirmDialog

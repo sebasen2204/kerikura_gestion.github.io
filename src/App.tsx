@@ -468,6 +468,107 @@ export default function App() {
     pushToast('Costos del menú recalculados desde Recetas', 'success');
   };
 
+  const handleAddCatalogItem = (item: AppState['catalog'][number]) => {
+    setState((prev) => ({
+      ...prev,
+      catalog: [...prev.catalog, item],
+    }));
+    pushToast(`"${item.name}" agregado al Menú`, 'success');
+  };
+
+  const handleAddRecipe = (recipe: Recipe, alsoAddToMenu: boolean, menuPriceUsd = 2.5) => {
+    setState((prev) => {
+      const nextRecipes = [...prev.recipes, recipe];
+      let nextCatalog = prev.catalog;
+      if (alsoAddToMenu) {
+        const totals = calcRecipeTotals(recipe, prev.bcv, 1);
+        nextCatalog = [
+          ...prev.catalog,
+          {
+            id: `prod_${recipe.id}`,
+            name: recipe.name,
+            desc: recipe.yieldLabel,
+            priceUsd: menuPriceUsd,
+            costUsd: Math.round(totals.costPerUnitUsd * 100) / 100,
+            isCombo: false,
+            recipeId: recipe.id,
+            recipeYieldShare: 1,
+            accentBg: '#FCBF49',
+            category: recipe.name.toLowerCase().includes('rol') ? 'Roles' : 'Galletas',
+          },
+        ];
+      }
+      return { ...prev, recipes: nextRecipes, catalog: nextCatalog };
+    });
+    pushToast(
+      alsoAddToMenu
+        ? `Receta "${recipe.name}" creada y agregada al Menú`
+        : `Receta "${recipe.name}" creada`,
+      'success'
+    );
+  };
+
+  const handleCreateMenuFromRecipe = (recipe: Recipe) => {
+    const exists = state.catalog.some((c) => c.recipeId === recipe.id || normalizeName(c.name) === normalizeName(recipe.name));
+    if (exists) {
+      pushToast(`"${recipe.name}" ya está en el Menú`, 'info');
+      return;
+    }
+    const totals = calcRecipeTotals(recipe, state.bcv, 1);
+    handleAddCatalogItem({
+      id: `prod_${recipe.id}`,
+      name: recipe.name,
+      desc: recipe.yieldLabel,
+      priceUsd: 2.5,
+      costUsd: Math.round(totals.costPerUnitUsd * 100) / 100,
+      isCombo: false,
+      recipeId: recipe.id,
+      recipeYieldShare: 1,
+      accentBg: '#FCBF49',
+      category: recipe.name.toLowerCase().includes('rol') ? 'Roles' : 'Galletas',
+    });
+  };
+
+  const handleLoadBaseFromRecipes = () => {
+    let addedCount = 0;
+    const today = getTodayISO();
+    setState((prev) => {
+      const nextInv = [...prev.inventario];
+      const existingKeys = new Set(
+        nextInv.map((i) => {
+          const b = convertToBaseQty(i.qty, i.unit);
+          return `${normalizeName(i.name)}__${b.unit}`;
+        })
+      );
+      for (const r of prev.recipes) {
+        for (const ing of r.ingredients) {
+          const b = convertToBaseQty(ing.usedQty, ing.unit);
+          const key = `${normalizeName(ing.name)}__${b.unit}`;
+          if (existingKeys.has(key)) continue;
+          existingKeys.add(key);
+          addedCount += 1;
+          nextInv.push({
+            id: `inv_base_${Date.now()}_${addedCount}`,
+            name: ing.name,
+            qty: 0,
+            unit: b.unit,
+            minQty: b.unit === 'uds' ? 3 : 200,
+            costPerBaseBs: ing.pkgQty > 0 ? ing.pkgPriceBs / ing.pkgQty : 0,
+            provider: ing.provider || 'General',
+            brand: ing.brand || 'Estándar',
+            updatedAt: today,
+          });
+        }
+      }
+      return { ...prev, inventario: nextInv };
+    });
+    if (addedCount > 0) {
+      pushToast(`Se agregaron ${addedCount} insumo(s) base desde Recetas`, 'success');
+    } else {
+      pushToast('Todo al día: todos los ingredientes base ya están en Inventario', 'info');
+    }
+  };
+
   const handleUpdateRecipe = (updated: Recipe) => {
     setState((prev) => {
       const recipes = prev.recipes.map((r) => (r.id === updated.id ? updated : r));
@@ -774,6 +875,7 @@ export default function App() {
                 return { ...prev, customPhotos: next };
               })
             }
+            onAddCatalogItem={handleAddCatalogItem}
             onToast={pushToast}
           />
         )}
@@ -782,6 +884,8 @@ export default function App() {
           <RecetasView
             state={state}
             onUpdateRecipe={handleUpdateRecipe}
+            onAddRecipe={handleAddRecipe}
+            onCreateMenuFromRecipe={handleCreateMenuFromRecipe}
             onAddToPlan={handleAddToPlan}
             onExecuteRecipe={handleExecuteRecipe}
             onAddPrueba={(prueba: PruebaLog) => {
@@ -833,6 +937,7 @@ export default function App() {
               pushToast('Insumo eliminado', 'info');
             }}
             onAdjustStock={handleAdjustStock}
+            onLoadBaseFromRecipes={handleLoadBaseFromRecipes}
           />
         )}
 

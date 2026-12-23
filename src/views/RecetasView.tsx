@@ -1,12 +1,17 @@
 import React, { useMemo, useState } from 'react';
 import {
+  ArrowLeftRight,
   CalendarPlus,
   CheckCircle2,
   Edit3,
+  FileDown,
   FlaskConical,
+  ListChecks,
   Plus,
   Save,
+  Scale,
   Trash2,
+  UtensilsCrossed,
 } from 'lucide-react';
 import { AppState, PruebaLog, Recipe, RecipeIngredient, UnitType } from '../types';
 import {
@@ -22,6 +27,8 @@ import { Modal } from '../components/Modal';
 interface RecetasViewProps {
   state: AppState;
   onUpdateRecipe: (recipe: Recipe) => void;
+  onAddRecipe: (recipe: Recipe, alsoAddToMenu: boolean, menuPriceUsd?: number) => void;
+  onCreateMenuFromRecipe: (recipe: Recipe) => void;
   onAddToPlan: (recipeId: string, batches: number) => void;
   onExecuteRecipe: (recipe: Recipe, batches: number) => void;
   onAddPrueba: (prueba: PruebaLog) => void;
@@ -32,6 +39,8 @@ interface RecetasViewProps {
 export const RecetasView: React.FC<RecetasViewProps> = ({
   state,
   onUpdateRecipe,
+  onAddRecipe,
+  onCreateMenuFromRecipe,
   onAddToPlan,
   onExecuteRecipe,
   onAddPrueba,
@@ -45,6 +54,31 @@ export const RecetasView: React.FC<RecetasViewProps> = ({
   const [showPruebaModal, setShowPruebaModal] = useState(false);
   const [pruebaNotes, setPruebaNotes] = useState('');
   const [pruebaRating, setPruebaRating] = useState(5);
+
+  // Extra modals: Conversiones, Importar, Nueva Receta, Elegir Varias
+  const [showConvModal, setShowConvModal] = useState(false);
+  const [convType, setConvType] = useState<'taza_g' | 'l_g' | 'ml_g'>('taza_g');
+  const [convInvert, setConvInvert] = useState(false);
+  const [convInput, setConvInput] = useState('1');
+
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [importName, setImportName] = useState('');
+  const [importYield, setImportYield] = useState('12');
+  const [importText, setImportText] = useState('');
+  const [importToMenu, setImportToMenu] = useState(false);
+
+  const [showNewRecipeModal, setShowNewRecipeModal] = useState(false);
+  const [newRecName, setNewRecName] = useState('');
+  const [newRecYield, setNewRecYield] = useState('12');
+  const [newRecUnitName, setNewRecUnitName] = useState('galletas');
+  const [newRecTemp, setNewRecTemp] = useState('180 °C');
+  const [newRecTime, setNewRecTime] = useState('12-14 min');
+  const [newRecToMenu, setNewRecToMenu] = useState(true);
+  const [newRecPriceUsd, setNewRecPriceUsd] = useState('2.5');
+
+  const [showMultiModal, setShowMultiModal] = useState(false);
+  const [multiSelected, setMultiSelected] = useState<Record<string, boolean>>({});
+  const [multiBatches, setMultiBatches] = useState(1);
 
   const activeRecipe = useMemo(
     () => state.recipes.find((r) => r.id === selectedId) ?? state.recipes[0],
@@ -170,16 +204,63 @@ export const RecetasView: React.FC<RecetasViewProps> = ({
             </button>
           ))}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           {!editMode ? (
-            <button
-              type="button"
-              onClick={startEdit}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-cacao/20 bg-white px-3.5 py-2 text-xs font-semibold hover:bg-crema cursor-pointer"
-            >
-              <Edit3 className="h-3.5 w-3.5" />
-              Editar receta
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => setShowNewRecipeModal(true)}
+                className="inline-flex items-center gap-1 rounded-lg bg-cereza hover:bg-cereza/90 text-tiza px-3 py-2 text-xs font-semibold cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Nueva receta
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowImportModal(true)}
+                className="inline-flex items-center gap-1 rounded-lg border border-cacao/20 bg-white px-3 py-2 text-xs font-semibold hover:bg-crema cursor-pointer"
+              >
+                <FileDown className="h-3.5 w-3.5" />
+                Importar receta
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowConvModal(true)}
+                className="inline-flex items-center gap-1 rounded-lg border border-cacao/20 bg-white px-3 py-2 text-xs font-semibold hover:bg-crema cursor-pointer"
+              >
+                <Scale className="h-3.5 w-3.5" />
+                Conversiones
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const init: Record<string, boolean> = {};
+                  state.recipes.forEach((r) => { init[r.id] = false; });
+                  setMultiSelected(init);
+                  setShowMultiModal(true);
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border border-naranja/40 bg-naranja/10 text-naranja px-3 py-2 text-xs font-semibold hover:bg-naranja/20 cursor-pointer"
+              >
+                <ListChecks className="h-3.5 w-3.5" />
+                Elegir varias
+              </button>
+              <button
+                type="button"
+                onClick={() => onCreateMenuFromRecipe(activeRecipe)}
+                className="inline-flex items-center gap-1 rounded-lg border border-dorado bg-dorado/20 text-cacao px-3 py-2 text-xs font-semibold hover:bg-dorado/40 cursor-pointer"
+              >
+                <UtensilsCrossed className="h-3.5 w-3.5" />
+                Crear en Menú
+              </button>
+              <button
+                type="button"
+                onClick={startEdit}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-cacao/20 bg-white px-3.5 py-2 text-xs font-semibold hover:bg-crema cursor-pointer"
+              >
+                <Edit3 className="h-3.5 w-3.5" />
+                Editar receta
+              </button>
+            </>
           ) : (
             <>
               <button
@@ -215,16 +296,40 @@ export const RecetasView: React.FC<RecetasViewProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex items-center gap-1 flex-wrap">
+            {[
+              { label: '1/4', val: 0.25 },
+              { label: '1/3', val: 1 / 3 },
+              { label: '1/2', val: 0.5 },
+              { label: '×1', val: 1 },
+              { label: '×2', val: 2 },
+              { label: '×3', val: 3 },
+              { label: '×4', val: 4 },
+            ].map((opt) => (
+              <button
+                key={opt.label}
+                type="button"
+                onClick={() => setMultiplier(opt.val)}
+                className={`px-2 py-1.5 rounded-md text-[11px] font-bold cursor-pointer border transition-colors ${
+                  Math.abs(multiplier - opt.val) < 0.001
+                    ? 'bg-cacao text-dorado border-cacao'
+                    : 'bg-crema/60 text-cacao border-cacao/15 hover:bg-dorado/25'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
           <label className="flex items-center gap-1.5 rounded-lg bg-crema border border-dorado px-2.5 py-1.5 text-xs">
             <span className="font-semibold text-cacao">Lotes</span>
             <input
               type="number"
-              min={0.5}
+              min={0.25}
               max={20}
-              step={0.5}
+              step={0.25}
               aria-label="Multiplicador de lotes"
-              value={multiplier}
-              onChange={(e) => setMultiplier(Math.max(0.5, parseFloat(e.target.value) || 1))}
+              value={Number(multiplier.toFixed(2))}
+              onChange={(e) => setMultiplier(Math.max(0.25, parseFloat(e.target.value) || 1))}
               className="w-14 bg-white rounded px-1.5 py-0.5 text-right font-bold tabular-nums border border-cacao/15"
             />
           </label>
@@ -498,6 +603,367 @@ export const RecetasView: React.FC<RecetasViewProps> = ({
           </div>
         </div>
       </section>
+
+      {/* Conversiones Modal */}
+      <Modal
+        open={showConvModal}
+        title="Conversiones de cocina"
+        subtitle="Equivalencias rápidas para pesar ingredientes"
+        onClose={() => setShowConvModal(false)}
+        maxWidthClass="max-w-sm"
+      >
+        {(() => {
+          const factor = convType === 'taza_g' ? 120 : convType === 'l_g' ? 1000 : 1;
+          const [unitA, unitB] =
+            convType === 'taza_g' ? ['tazas', 'g'] : convType === 'l_g' ? ['L', 'g'] : ['ml', 'g'];
+          const num = parseFloat(convInput) || 0;
+          const res = convInvert ? num / factor : num * factor;
+          const fromU = convInvert ? unitB : unitA;
+          const toU = convInvert ? unitA : unitB;
+          return (
+            <div className="space-y-4">
+              <div className="flex gap-1.5">
+                {[
+                  { id: 'taza_g' as const, label: 'Taza ↔ g' },
+                  { id: 'l_g' as const, label: 'L ↔ g' },
+                  { id: 'ml_g' as const, label: 'ml ↔ g' },
+                ].map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setConvType(t.id)}
+                    className={`flex-1 py-1.5 rounded-lg text-xs font-semibold cursor-pointer border ${
+                      convType === t.id ? 'bg-cacao text-dorado border-cacao' : 'bg-white border-cacao/15'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  step="any"
+                  value={convInput}
+                  onChange={(e) => setConvInput(e.target.value)}
+                  className="flex-1 rounded-lg border border-cacao/20 px-3 py-2 text-sm font-bold tabular-nums"
+                />
+                <span className="text-xs font-bold text-cacao w-10">{fromU}</span>
+                <button
+                  type="button"
+                  onClick={() => setConvInvert((v) => !v)}
+                  className="p-2 rounded-lg border border-dorado bg-dorado/20 text-cacao cursor-pointer"
+                  title="Invertir"
+                >
+                  <ArrowLeftRight className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="rounded-xl bg-cacao text-dorado p-3 text-center">
+                <p className="text-[11px] text-tiza/75">Equivale aproximadamente a:</p>
+                <p className="font-display text-2xl font-bold tabular-nums">
+                  {res.toFixed(convType === 'taza_g' && convInvert ? 2 : 1)} {toU}
+                </p>
+              </div>
+            </div>
+          );
+        })()}
+      </Modal>
+
+      {/* Importar Receta Modal */}
+      <Modal
+        open={showImportModal}
+        title="Importar receta desde texto"
+        subtitle="Escribe un ingrediente por línea (ej: Harina 250 g)"
+        onClose={() => setShowImportModal(false)}
+        maxWidthClass="max-w-md"
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!importName.trim() || !importText.trim()) return;
+            const parsedIngs: RecipeIngredient[] = importText
+              .split('\n')
+              .map((line) => line.trim())
+              .filter(Boolean)
+              .map((line, idx) => {
+                const m = line.match(/^(.+?)\s+(\d+(?:[.,]\d+)?)\s*(kg|g|ml|l|uds|ud)?$/i);
+                const name = m ? m[1].trim() : line;
+                const usedQty = m ? parseFloat(m[2].replace(',', '.')) : 100;
+                const rawU = (m?.[3] || 'g').toLowerCase();
+                const unit: UnitType =
+                  rawU === 'kg' || rawU === 'g' || rawU === 'ml' || rawU === 'l' ? rawU : 'uds';
+                return {
+                  id: `ing_imp_${Date.now()}_${idx}`,
+                  name,
+                  pkgPriceBs: 1000,
+                  pkgQty: unit === 'uds' ? 12 : 1000,
+                  usedQty,
+                  unit,
+                  provider: 'Dispro',
+                  brand: 'Estándar',
+                };
+              });
+            const y = Math.max(1, parseInt(importYield, 10) || 12);
+            const rec: Recipe = {
+              id: `rec_${Date.now().toString().slice(-6)}`,
+              name: importName.trim(),
+              yieldLabel: `Rinde ${y} uds`,
+              yieldUnits: y,
+              yieldUnitName: 'galletas',
+              bakeTemp: '180 °C',
+              bakeTime: '12 min',
+              notes: 'Importada desde texto',
+              ingredients: parsedIngs,
+            };
+            onAddRecipe(rec, importToMenu, 2.5);
+            setSelectedId(rec.id);
+            setImportName('');
+            setImportText('');
+            setShowImportModal(false);
+          }}
+          className="space-y-3"
+        >
+          <div className="grid grid-cols-3 gap-2">
+            <input
+              type="text"
+              required
+              value={importName}
+              onChange={(e) => setImportName(e.target.value)}
+              placeholder="Nombre (ej: Red Velvet)"
+              className="col-span-2 rounded-lg border border-cacao/20 px-3 py-2 text-xs"
+            />
+            <input
+              type="number"
+              min={1}
+              value={importYield}
+              onChange={(e) => setImportYield(e.target.value)}
+              placeholder="Rinde"
+              className="rounded-lg border border-cacao/20 px-3 py-2 text-xs"
+            />
+          </div>
+          <textarea
+            required
+            rows={5}
+            value={importText}
+            onChange={(e) => setImportText(e.target.value)}
+            placeholder={"Harina de trigo 250 g\nMargarina Mavesa 115 g\nAzúcar 150 g"}
+            className="w-full rounded-lg border border-cacao/20 px-3 py-2 text-xs"
+          />
+          <div className="flex items-center justify-between text-xs">
+            <button
+              type="button"
+              onClick={() => {
+                setImportName('Galletas Red Velvet');
+                setImportYield('12');
+                setImportText('Harina de trigo 250 g\nCacao en polvo 15 g\nMargarina Mavesa 115 g\nAzúcar blanca 100 g\nAzúcar morena 100 g\nHuevo 1 uds\nColorante rojo 10 ml');
+              }}
+              className="text-naranja font-semibold hover:underline cursor-pointer"
+            >
+              Cargar ejemplo Red Velvet
+            </button>
+            <label className="inline-flex items-center gap-1.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={importToMenu}
+                onChange={(e) => setImportToMenu(e.target.checked)}
+              />
+              Añadir al Menú
+            </label>
+          </div>
+          <div className="flex justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setShowImportModal(false)}
+              className="px-3 py-2 rounded-lg border border-cacao/20 text-xs font-semibold cursor-pointer"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              className="px-4 py-2 rounded-lg bg-cancha text-tiza text-xs font-semibold cursor-pointer"
+            >
+              Importar
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Nueva Receta Modal */}
+      <Modal
+        open={showNewRecipeModal}
+        title="Nueva receta"
+        subtitle="Crea una receta desde cero"
+        onClose={() => setShowNewRecipeModal(false)}
+        maxWidthClass="max-w-md"
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!newRecName.trim()) return;
+            const y = Math.max(1, parseInt(newRecYield, 10) || 12);
+            const rec: Recipe = {
+              id: `rec_${Date.now().toString().slice(-6)}`,
+              name: newRecName.trim(),
+              yieldLabel: `Rinde ${y} ${newRecUnitName}`,
+              yieldUnits: y,
+              yieldUnitName: newRecUnitName.trim() || 'galletas',
+              bakeTemp: newRecTemp.trim() || '180 °C',
+              bakeTime: newRecTime.trim() || '12 min',
+              notes: '',
+              ingredients: [
+                {
+                  id: `ing_${Date.now()}`,
+                  name: 'Harina de trigo',
+                  pkgPriceBs: 1500,
+                  pkgQty: 1000,
+                  usedQty: 250,
+                  unit: 'g',
+                  provider: 'Dispro',
+                  brand: 'Estándar',
+                },
+              ],
+            };
+            onAddRecipe(rec, newRecToMenu, parseFloat(newRecPriceUsd) || 2.5);
+            setSelectedId(rec.id);
+            setNewRecName('');
+            setShowNewRecipeModal(false);
+          }}
+          className="space-y-3"
+        >
+          <input
+            type="text"
+            required
+            value={newRecName}
+            onChange={(e) => setNewRecName(e.target.value)}
+            placeholder="Nombre de la receta"
+            className="w-full rounded-lg border border-cacao/20 px-3 py-2 text-xs"
+          />
+          <div className="grid grid-cols-2 gap-2">
+            <input
+              type="number"
+              min={1}
+              value={newRecYield}
+              onChange={(e) => setNewRecYield(e.target.value)}
+              placeholder="Unidades"
+              className="rounded-lg border border-cacao/20 px-3 py-2 text-xs"
+            />
+            <input
+              type="text"
+              value={newRecUnitName}
+              onChange={(e) => setNewRecUnitName(e.target.value)}
+              placeholder="Unidad (ej: galletas)"
+              className="rounded-lg border border-cacao/20 px-3 py-2 text-xs"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <input
+              type="text"
+              value={newRecTemp}
+              onChange={(e) => setNewRecTemp(e.target.value)}
+              placeholder="Temp. (180 °C)"
+              className="rounded-lg border border-cacao/20 px-3 py-2 text-xs"
+            />
+            <input
+              type="text"
+              value={newRecTime}
+              onChange={(e) => setNewRecTime(e.target.value)}
+              placeholder="Tiempo (12 min)"
+              className="rounded-lg border border-cacao/20 px-3 py-2 text-xs"
+            />
+          </div>
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <label className="inline-flex items-center gap-1.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={newRecToMenu}
+                onChange={(e) => setNewRecToMenu(e.target.checked)}
+              />
+              Crear también en Menú
+            </label>
+            {newRecToMenu && (
+              <input
+                type="number"
+                step="0.25"
+                min={0.5}
+                value={newRecPriceUsd}
+                onChange={(e) => setNewRecPriceUsd(e.target.value)}
+                className="w-24 rounded-lg border border-cacao/20 px-2 py-1 text-right text-xs"
+                placeholder="Precio USD"
+              />
+            )}
+          </div>
+          <div className="flex justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setShowNewRecipeModal(false)}
+              className="px-3 py-2 rounded-lg border border-cacao/20 text-xs font-semibold cursor-pointer"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              className="px-4 py-2 rounded-lg bg-cereza text-tiza text-xs font-semibold cursor-pointer"
+            >
+              Crear receta
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Elegir Varias Modal */}
+      <Modal
+        open={showMultiModal}
+        title="Elegir varias recetas"
+        subtitle="Agrégalas todas de una vez al Plan Semanal"
+        onClose={() => setShowMultiModal(false)}
+        maxWidthClass="max-w-md"
+      >
+        <div className="space-y-3">
+          <div className="space-y-1.5 max-h-60 overflow-y-auto">
+            {state.recipes.map((r) => (
+              <label
+                key={r.id}
+                className="flex items-center gap-2.5 rounded-lg border border-cacao/15 bg-crema/40 px-3 py-2 text-xs cursor-pointer"
+              >
+                <input
+                  type="checkbox"
+                  checked={!!multiSelected[r.id]}
+                  onChange={(e) =>
+                    setMultiSelected((prev) => ({ ...prev, [r.id]: e.target.checked }))
+                  }
+                />
+                <span className="font-semibold text-cacao">{r.name}</span>
+                <span className="text-cacao/55 ml-auto text-[11px]">{r.yieldLabel}</span>
+              </label>
+            ))}
+          </div>
+          <div className="flex items-center justify-between text-xs">
+            <label className="inline-flex items-center gap-2">
+              <span className="font-semibold">Lotes por receta:</span>
+              <input
+                type="number"
+                min={0.5}
+                step={0.5}
+                value={multiBatches}
+                onChange={(e) => setMultiBatches(Math.max(0.5, parseFloat(e.target.value) || 1))}
+                className="w-16 rounded border border-cacao/20 px-2 py-1 text-right font-bold"
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => {
+                const chosen = state.recipes.filter((r) => multiSelected[r.id]);
+                if (chosen.length === 0) return;
+                chosen.forEach((r) => onAddToPlan(r.id, multiBatches));
+                setShowMultiModal(false);
+              }}
+              className="px-4 py-2 rounded-lg bg-naranja text-tiza text-xs font-semibold cursor-pointer"
+            >
+              Agregar al Plan Semanal
+            </button>
+          </div>
+        </div>
+      </Modal>
 
       <Modal
         open={showPruebaModal}
