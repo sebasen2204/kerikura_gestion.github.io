@@ -5,6 +5,7 @@ import {
   CheckSquare,
   ClipboardList,
   Cloud,
+  Cookie,
   CreditCard,
   Flame,
   LayoutDashboard,
@@ -26,6 +27,7 @@ export const TABS: Array<{ id: TabId; label: string; icon: React.ComponentType<{
   { id: 'recetas', label: 'Recetas', icon: BookOpen },
   { id: 'compras', label: 'Compras', icon: ShoppingCart },
   { id: 'inventario', label: 'Inventario', icon: Package },
+  { id: 'stock', label: 'Stock Realizado', icon: Cookie },
   { id: 'pedidos', label: 'Pedidos', icon: ClipboardList },
   { id: 'produccion', label: 'Producción', icon: Flame },
   { id: 'pagos', label: 'Pagos', icon: CreditCard },
@@ -44,6 +46,7 @@ interface HeaderProps {
   confirmedOrdersCount: number;
   pendingOrdersCount: number;
   lowStockCount: number;
+  bakedStockCount?: number;
   onToast: (msg: string) => void;
 }
 
@@ -58,6 +61,7 @@ export const Header: React.FC<HeaderProps> = ({
   confirmedOrdersCount,
   pendingOrdersCount,
   lowStockCount,
+  bakedStockCount = 0,
   onToast,
 }) => {
   const [logoError, setLogoError] = useState(false);
@@ -176,7 +180,9 @@ export const Header: React.FC<HeaderProps> = ({
                     ? pendingOrdersCount
                     : tab.id === 'inventario'
                       ? lowStockCount
-                      : 0;
+                      : tab.id === 'stock'
+                        ? bakedStockCount
+                        : 0;
 
               return (
                 <button
@@ -196,7 +202,7 @@ export const Header: React.FC<HeaderProps> = ({
                   {alertCount > 0 && (
                     <span
                       className={`ml-0.5 inline-flex items-center justify-center min-w-[17px] h-[17px] px-1 rounded-full text-[10px] font-bold tabular-nums ${
-                        isActive ? 'bg-cacao text-dorado' : 'bg-cereza text-tiza'
+                        isActive ? 'bg-cacao text-dorado' : tab.id === 'stock' ? 'bg-cancha text-tiza' : 'bg-cereza text-tiza'
                       }`}
                     >
                       {alertCount}

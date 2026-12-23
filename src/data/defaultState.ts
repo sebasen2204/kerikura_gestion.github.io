@@ -550,6 +550,8 @@ export function createDefaultState(): AppState {
       telefono: '0414-0001234',
       cedula: 'V-26.543.210',
     },
+    bakedStock: { chispitas: 0, craqueladas: 0, rellenas: 0, roles: 0 },
+    bakedStockMovements: [],
     customPhotos: {},
     proj: {
       qty: {

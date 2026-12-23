@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AppState,
+  BakedStock,
+  BakedStockMovement,
   Entrega,
   FulfillmentStatus,
   HistorialSemana,
@@ -12,6 +14,7 @@ import {
   PruebaLog,
   Recipe,
   Socio,
+  StockUnitKey,
   SyncStatus,
   TabId,
 } from './types';
@@ -24,7 +27,9 @@ import {
 } from './data/defaultState';
 import {
   applyWeeklyResetIfNeeded,
+  calcOrderBakedUnits,
   calcRecipeTotals,
+  EMPTY_BAKED_STOCK,
   checkRecipeStock,
   FULFILLMENT_LABELS,
   loadStateFromStorage,
@@ -46,6 +51,7 @@ import { MenuView } from './views/MenuView';
 import { RecetasView } from './views/RecetasView';
 import { ComprasView } from './views/ComprasView';
 import { InventarioView } from './views/InventarioView';
+import { StockRealizadoView } from './views/StockRealizadoView';
 import { PedidosView } from './views/PedidosView';
 import { ProduccionView } from './views/ProduccionView';
 import { PagosView } from './views/PagosView';
@@ -61,6 +67,8 @@ function initInitialState(): { state: AppState; didReset: boolean; didMigrate: b
     ...defaults,
     ...base,
     splitLabels: base.splitLabels ?? defaults.splitLabels,
+    bakedStock: { ...EMPTY_BAKED_STOCK, ...(base.bakedStock ?? {}) },
+    bakedStockMovements: Array.isArray(base.bakedStockMovements) ? base.bakedStockMovements : [],
     pagoMovilInfo: { ...defaults.pagoMovilInfo, ...(base.pagoMovilInfo ?? {}) },
     proj: { ...defaults.proj, ...(base.proj ?? {}) },
   };
@@ -90,6 +98,7 @@ export default function App() {
   const [syncStatus, setSyncStatus] = useState<SyncStatus>(() =>
     typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'idle'
   );
+  const [qrSyncErrors, setQrSyncErrors] = useState<Record<string, string>>({});
 
   const pushToast = useCallback((message: string, kind: ToastKind = 'info') => {
     const id = `t_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
@@ -194,8 +203,54 @@ export default function App() {
     }
   };
 
+  const applyOrderDeductionToBakedStock = (
+    prevStock: BakedStock,
+    prevMovs: BakedStockMovement[],
+    pedido: Pedido,
+    labelPrefix: string
+  ): { nextStock: BakedStock; nextMovs: BakedStockMovement[]; hadShortage: boolean } => {
+    const needed = calcOrderBakedUnits(pedido.items);
+    const today = getTodayISO();
+    const nextStock: BakedStock = { ...EMPTY_BAKED_STOCK, ...prevStock };
+    const nextMovs: BakedStockMovement[] = [...prevMovs];
+    let hadShortage = false;
+
+    for (const key of ['chispitas', 'craqueladas', 'rellenas', 'roles'] as StockUnitKey[]) {
+      const qty = needed[key];
+      if (!qty || qty <= 0) continue;
+      if (nextStock[key] > 0 && nextStock[key] < qty) hadShortage = true;
+      if (nextStock[key] === 0) hadShortage = true;
+      const deducted = Math.min(nextStock[key], qty);
+      nextStock[key] = Math.max(0, nextStock[key] - qty);
+      if (deducted > 0) {
+        nextMovs.unshift({
+          id: `bmov_${Date.now()}_${key}_${Math.random().toString(36).slice(2, 5)}`,
+          date: today,
+          key,
+          delta: -deducted,
+          reason: `${labelPrefix}: ${pedido.client}`,
+          type: 'salida',
+        });
+      }
+    }
+
+    return { nextStock, nextMovs: nextMovs.slice(0, 80), hadShortage };
+  };
+
   // --- Handlers ---
   const handleCreateOrder = (pedido: Pedido, addDelivery: boolean) => {
+    let shortageDetected = false;
+    const prevStock = state.bakedStock ?? EMPTY_BAKED_STOCK;
+    const needed = calcOrderBakedUnits(pedido.items);
+    if (
+      (needed.chispitas > 0 && prevStock.chispitas < needed.chispitas) ||
+      (needed.craqueladas > 0 && prevStock.craqueladas < needed.craqueladas) ||
+      (needed.rellenas > 0 && prevStock.rellenas < needed.rellenas) ||
+      (needed.roles > 0 && prevStock.roles < needed.roles)
+    ) {
+      shortageDetected = true;
+    }
+
     setState((prev) => {
       const nextEntregas: Entrega[] = addDelivery
         ? [
@@ -213,14 +268,78 @@ export default function App() {
           ]
         : prev.entregas;
 
+      const { nextStock, nextMovs } = applyOrderDeductionToBakedStock(
+        prev.bakedStock ?? EMPTY_BAKED_STOCK,
+        prev.bakedStockMovements ?? [],
+        pedido,
+        'Pedido'
+      );
+
       return {
         ...prev,
         pedidos: [pedido, ...prev.pedidos],
         entregas: nextEntregas,
+        bakedStock: nextStock,
+        bakedStockMovements: nextMovs,
       };
     });
     setConfirmOrder(pedido);
-    pushToast(`Pedido de ${pedido.client} guardado en Confirmado`, 'success');
+    if (shortageDetected && (prevStock.chispitas + prevStock.craqueladas + prevStock.rellenas + prevStock.roles) > 0) {
+      pushToast(`Pedido de ${pedido.client} guardado (falta stock realizado por hornear)`, 'warning');
+    } else {
+      pushToast(`Pedido de ${pedido.client} guardado en Confirmado`, 'success');
+    }
+  };
+
+  const handleAdjustBakedStock = (key: StockUnitKey, delta: number, reason: string) => {
+    setState((prev) => {
+      const current = prev.bakedStock ?? EMPTY_BAKED_STOCK;
+      const nextVal = Math.max(0, (current[key] ?? 0) + delta);
+      const actualDelta = nextVal - (current[key] ?? 0);
+      if (actualDelta === 0) return prev;
+      return {
+        ...prev,
+        bakedStock: { ...current, [key]: nextVal },
+        bakedStockMovements: [
+          {
+            id: `bmov_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+            date: getTodayISO(),
+            key,
+            delta: actualDelta,
+            reason,
+            type: actualDelta >= 0 ? ('entrada' as const) : ('salida' as const),
+          },
+          ...(prev.bakedStockMovements ?? []),
+        ].slice(0, 80),
+      };
+    });
+  };
+
+  const handleSetBakedStock = (next: BakedStock, reason: string) => {
+    setState((prev) => {
+      const today = getTodayISO();
+      const prevStock = prev.bakedStock ?? EMPTY_BAKED_STOCK;
+      const movs: BakedStockMovement[] = [...(prev.bakedStockMovements ?? [])];
+      for (const key of ['chispitas', 'craqueladas', 'rellenas', 'roles'] as StockUnitKey[]) {
+        const delta = (next[key] ?? 0) - (prevStock[key] ?? 0);
+        if (delta !== 0) {
+          movs.unshift({
+            id: `bmov_${Date.now()}_${key}_${Math.random().toString(36).slice(2, 5)}`,
+            date: today,
+            key,
+            delta,
+            reason,
+            type: 'ajuste',
+          });
+        }
+      }
+      return {
+        ...prev,
+        bakedStock: { ...next },
+        bakedStockMovements: movs.slice(0, 80),
+      };
+    });
+    pushToast(reason, 'info');
   };
 
   const handleToggleOrderStatus = (id: string) => {
@@ -254,25 +373,60 @@ export default function App() {
       pushToast(`Pedido movido a "${FULFILLMENT_LABELS[fulfillmentStatus]}"`, 'success');
     }
     if (id.startsWith('ped_qr_')) {
-      void pushQROrderStatus(id, fulfillmentStatus).then((res) => {
+      const targetOrder = state.pedidos.find((p) => p.id === id);
+      void pushQROrderStatus(id, fulfillmentStatus, targetOrder?.notes).then((res) => {
         if (res.ok) {
+          setQrSyncErrors((prev) => {
+            if (!prev[id]) return prev;
+            const next = { ...prev };
+            delete next[id];
+            return next;
+          });
           pushToast(`Cliente actualizado: "${res.estado}"`, 'success');
         } else {
-          pushToast(`No se pudo avisar al cliente: ${res.error}`, 'error');
+          const msg = res.error || 'Error al actualizar estado.';
+          setQrSyncErrors((prev) => ({ ...prev, [id]: msg }));
+          pushToast(`No se pudo avisar al cliente: ${msg}`, 'error');
         }
       });
     }
   };
 
-  const handleImportQROrders = (incoming: Pedido[]): number => {
-    const existingIds = new Set(state.pedidos.map((p) => p.id));
-    const freshOrders = incoming.filter((p) => !existingIds.has(p.id));
-    if (freshOrders.length === 0) return 0;
+  const handleImportQROrders = (incoming: Pedido[]): { added: number; updated: number } => {
+    const existingMap = new Map(state.pedidos.map((p) => [p.id, p]));
+    const freshCount = incoming.filter((p) => !existingMap.has(p.id)).length;
+    const updatedCount = incoming.filter((p) => {
+      const cur = existingMap.get(p.id);
+      return cur && cur.fulfillmentStatus !== p.fulfillmentStatus;
+    }).length;
+
+    if (freshCount === 0 && updatedCount === 0) {
+      return { added: 0, updated: 0 };
+    }
 
     setState((prev) => {
+      const incomingMap = new Map(incoming.map((p) => [p.id, p]));
       const prevIds = new Set(prev.pedidos.map((p) => p.id));
       const toAdd = incoming.filter((p) => !prevIds.has(p.id));
-      if (toAdd.length === 0) return prev;
+
+      const syncedExisting = prev.pedidos.map((p) => {
+        const inc = incomingMap.get(p.id);
+        if (!inc) return p;
+        if (inc.fulfillmentStatus !== p.fulfillmentStatus) {
+          return { ...p, fulfillmentStatus: inc.fulfillmentStatus };
+        }
+        return p;
+      });
+
+      let nextStock = prev.bakedStock ?? EMPTY_BAKED_STOCK;
+      let nextMovs = prev.bakedStockMovements ?? [];
+      for (const order of toAdd) {
+        if (order.fulfillmentStatus !== 'entregado') {
+          const res = applyOrderDeductionToBakedStock(nextStock, nextMovs, order, 'Pedido QR');
+          nextStock = res.nextStock;
+          nextMovs = res.nextMovs;
+        }
+      }
 
       const newEntregas: Entrega[] = toAdd.map((pedido, idx) => ({
         id: `ent_qr_${Date.now().toString().slice(-5)}_${idx}`,
@@ -287,12 +441,14 @@ export default function App() {
 
       return {
         ...prev,
-        pedidos: [...toAdd, ...prev.pedidos],
+        pedidos: [...toAdd, ...syncedExisting],
         entregas: [...newEntregas, ...prev.entregas],
+        bakedStock: nextStock,
+        bakedStockMovements: nextMovs,
       };
     });
 
-    return freshOrders.length;
+    return { added: freshCount, updated: updatedCount };
   };
 
   const handleDeleteOrder = (id: string) => {
@@ -534,6 +690,11 @@ export default function App() {
   ).length;
   const pendingOrdersCount = state.pedidos.filter((p) => p.status === 'pendiente').length;
   const lowStockCount = state.inventario.filter((i) => i.qty <= i.minQty).length;
+  const bakedStockCount =
+    (state.bakedStock?.chispitas ?? 0) +
+    (state.bakedStock?.craqueladas ?? 0) +
+    (state.bakedStock?.rellenas ?? 0) +
+    (state.bakedStock?.roles ?? 0);
 
   return (
     <div className="min-h-screen flex flex-col bg-crema text-cacao">
@@ -548,6 +709,7 @@ export default function App() {
         confirmedOrdersCount={confirmedOrdersCount}
         pendingOrdersCount={pendingOrdersCount}
         lowStockCount={lowStockCount}
+        bakedStockCount={bakedStockCount}
         onToast={(msg) => pushToast(msg, 'success')}
       />
 
@@ -674,6 +836,19 @@ export default function App() {
           />
         )}
 
+        {activeTab === 'stock' && (
+          <StockRealizadoView
+            state={state}
+            onAdjustBakedStock={handleAdjustBakedStock}
+            onSetBakedStock={handleSetBakedStock}
+            onClearBakedMovements={() => {
+              setState((prev) => ({ ...prev, bakedStockMovements: [] }));
+              pushToast('Historial de Stock Realizado limpiado', 'info');
+            }}
+            onNavigateToProduction={() => setActiveTab('produccion')}
+          />
+        )}
+
         {activeTab === 'pedidos' && (
           <PedidosView
             state={state}
@@ -682,6 +857,11 @@ export default function App() {
             onDeleteOrder={handleDeleteOrder}
             onNavigateToProduction={() => setActiveTab('produccion')}
             onImportQROrders={handleImportQROrders}
+            qrSyncErrors={qrSyncErrors}
+            onRetryQRSync={(id) => {
+              const order = state.pedidos.find((p) => p.id === id);
+              if (order) handleUpdateFulfillmentStatus(id, order.fulfillmentStatus ?? 'confirmado');
+            }}
             onToast={pushToast}
           />
         )}

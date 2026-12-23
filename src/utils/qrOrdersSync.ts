@@ -4,8 +4,11 @@ import { getDayLabelFromISO, getTodayISO, normalizeName } from '../data/defaultS
 export const PEDIDOS_QR_URL_KEY = 'kerikura_pedidos_qr_url';
 export const PEDIDOS_QR_PIN_KEY = 'kerikura_pedidos_qr_pin';
 
-export const DEFAULT_PEDIDOS_QR_URL =
-  'https://script.google.com/macros/s/AKfycbyuybZcOYErgEJthO4yByfVGMEckodtjE8Abm2DWgYls2YXwjjcUyn3K3ReThqH1PYk/exec';
+/**
+ * URL por defecto vacía para evitar apuntar a una implementación eliminada o vieja.
+ * El usuario debe pegar su URL activa terminada en /exec desde el botón ⚙️.
+ */
+export const DEFAULT_PEDIDOS_QR_URL = '';
 
 export interface QRConfig {
   url: string;
@@ -96,6 +99,67 @@ function getField(row: Record<string, unknown>, ...keys: string[]): unknown {
   return undefined;
 }
 
+export function extractQROrderCode(orderId: string, notes?: string): string {
+  const fromId = orderId.replace(/^ped_qr_/i, '').trim().toUpperCase();
+  if (fromId && !fromId.startsWith('17')) {
+    return fromId;
+  }
+  if (notes) {
+    const match = notes.match(/QR\s+([A-Z0-9-]+)/i);
+    if (match?.[1]) return match[1].trim().toUpperCase();
+  }
+  return fromId;
+}
+
+function validateScriptUrl(rawUrl: string): string | null {
+  const url = rawUrl.trim();
+  if (!url) {
+    return 'Configura tu URL de Apps Script (Pedidos_QR) en el botón ⚙️.';
+  }
+  if (!url.startsWith('https://')) {
+    return 'La URL debe empezar por https://';
+  }
+  if (!url.includes('/exec')) {
+    return 'Usa la URL pública de implementación (debe terminar en /exec, no en /dev).';
+  }
+  return null;
+}
+
+function parseAppsScriptResponse(text: string): {
+  json: Record<string, unknown> | unknown[] | null;
+  errorMessage?: string;
+} {
+  const trimmed = text.trim();
+  if (!trimmed) {
+    return { json: null, errorMessage: 'Apps Script devolvió una respuesta vacía.' };
+  }
+  try {
+    const parsed = JSON.parse(trimmed) as Record<string, unknown> | unknown[];
+    return { json: parsed };
+  } catch {
+    const lower = trimmed.toLowerCase();
+    if (lower.includes('no existe') || lower.includes('sorry, unable to open')) {
+      return {
+        json: null,
+        errorMessage:
+          'Esa URL de Apps Script ya no existe. Copia la URL /exec activa desde Implementar → Gestionar implementaciones.',
+      };
+    }
+    if (lower.includes('accounts.google.com') || lower.includes('sign in') || lower.includes('iniciar sesión')) {
+      return {
+        json: null,
+        errorMessage:
+          'Apps Script pide iniciar sesión. Cambia "Quién tiene acceso" a "Cualquier usuario" y crea una Nueva versión.',
+      };
+    }
+    return {
+      json: null,
+      errorMessage:
+        'Apps Script no devolvió JSON válido. Verifica que Pedidos_QR.gs esté desplegado como Aplicación web para "Cualquier usuario".',
+    };
+  }
+}
+
 function parseOrderItems(
   rawItems: unknown,
   catalog: CatalogItem[],
@@ -171,6 +235,63 @@ function parseOrderItems(
   };
 }
 
+export async function testQRConnection(
+  config: QRConfig
+): Promise<{ ok: boolean; count?: number; message: string }> {
+  const urlError = validateScriptUrl(config.url);
+  if (urlError) return { ok: false, message: urlError };
+  const pin = config.pin.trim();
+  if (!pin) return { ok: false, message: 'Ingresa tu clave OWNER_PIN.' };
+
+  try {
+    const baseUrl = config.url.trim();
+    const sep = baseUrl.includes('?') ? '&' : '?';
+    const requestUrl = `${baseUrl}${sep}action=listar_pedidos&pin=${encodeURIComponent(pin)}&_ts=${Date.now()}`;
+    const res = await fetch(requestUrl, {
+      method: 'GET',
+      redirect: 'follow',
+      cache: 'no-store',
+    });
+    if (!res.ok) {
+      return { ok: false, message: `Error HTTP ${res.status} desde Apps Script.` };
+    }
+    const text = await res.text();
+    const parsed = parseAppsScriptResponse(text);
+    if (!parsed.json) {
+      return { ok: false, message: parsed.errorMessage || 'Respuesta inválida.' };
+    }
+    if (!Array.isArray(parsed.json)) {
+      if (parsed.json.ok === false || parsed.json.error) {
+        return {
+          ok: false,
+          message: String(parsed.json.error || parsed.json.message || 'OWNER_PIN incorrecto.'),
+        };
+      }
+      const list = Array.isArray(parsed.json.pedidos)
+        ? parsed.json.pedidos
+        : Array.isArray(parsed.json.orders)
+          ? parsed.json.orders
+          : Array.isArray(parsed.json.data)
+            ? parsed.json.data
+            : [];
+      return { ok: true, count: list.length, message: `Conexión OK: ${list.length} pedido(s) encontrados.` };
+    }
+    return {
+      ok: true,
+      count: parsed.json.length,
+      message: `Conexión OK: ${parsed.json.length} pedido(s) encontrados.`,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      message:
+        err instanceof Error
+          ? `Sin respuesta (${err.message}). Revisa que la URL /exec esté activa y con acceso "Cualquier usuario".`
+          : 'No se pudo conectar con Apps Script.',
+    };
+  }
+}
+
 export async function fetchQROrders(
   config: QRConfig,
   catalog: CatalogItem[],
@@ -179,33 +300,32 @@ export async function fetchQROrders(
   const baseUrl = config.url.trim();
   const pin = config.pin.trim();
 
-  if (!baseUrl || !baseUrl.startsWith('https://')) {
-    throw new Error('Ingresa una URL válida de Google Apps Script (debe terminar en /exec).');
+  const urlError = validateScriptUrl(baseUrl);
+  if (urlError) {
+    throw new Error(urlError);
   }
   if (!pin) {
     throw new Error('Ingresa tu clave OWNER_PIN de Pedidos_QR.gs para leer los pedidos.');
   }
 
   const separator = baseUrl.includes('?') ? '&' : '?';
-  const requestUrl = `${baseUrl}${separator}action=listar_pedidos&pin=${encodeURIComponent(pin)}`;
+  const requestUrl = `${baseUrl}${separator}action=listar_pedidos&pin=${encodeURIComponent(pin)}&_ts=${Date.now()}`;
 
   const res = await fetch(requestUrl, {
     method: 'GET',
     redirect: 'follow',
+    cache: 'no-store',
   });
   if (!res.ok) {
     throw new Error(`El servidor respondió con error HTTP ${res.status}.`);
   }
 
   const text = await res.text();
-  let json: unknown;
-  try {
-    json = JSON.parse(text);
-  } catch {
-    throw new Error(
-      'Apps Script no devolvió JSON válido. Verifica que Pedidos_QR.gs tenga acceso en "Cualquier usuario".'
-    );
+  const parsed = parseAppsScriptResponse(text);
+  if (!parsed.json) {
+    throw new Error(parsed.errorMessage || 'Respuesta inválida de Apps Script.');
   }
+  const json = parsed.json;
 
   if (json && typeof json === 'object' && !Array.isArray(json)) {
     const obj = json as Record<string, unknown>;
@@ -230,9 +350,9 @@ export async function fetchQROrders(
     if (!rawRow || typeof rawRow !== 'object') continue;
     const row = rawRow as Record<string, unknown>;
 
-    const rawCode = String(
-      getField(row, 'code', 'Codigo', 'codigo', 'id') ?? ''
-    ).trim();
+    const rawCode = String(getField(row, 'code', 'Codigo', 'codigo', 'id') ?? '')
+      .trim()
+      .toUpperCase();
     const client = String(
       getField(row, 'customer', 'Cliente', 'cliente', 'client', 'name') ?? ''
     ).trim();
@@ -248,9 +368,7 @@ export async function fetchQROrders(
       String(getField(row, 'totalUsd', 'Total_USD', 'total_usd', 'total') ?? 0).replace(',', '.')
     );
     const method = mapPaymentMethod(getField(row, 'method', 'Metodo', 'metodo'));
-    const fulfillmentStatus = mapFulfillmentStatus(
-      getField(row, 'status', 'Estado', 'estado')
-    );
+    const fulfillmentStatus = mapFulfillmentStatus(getField(row, 'status', 'Estado', 'estado'));
 
     const { items, computedCostUsd, computedTotalUsd } = parseOrderItems(
       getField(row, 'items', 'Items_JSON', 'items_json', 'itemsJson', 'productos'),
@@ -289,50 +407,116 @@ export async function fetchQROrders(
   return result;
 }
 
+/**
+ * Envía el nuevo estado a Pedidos_QR.gs (Google Sheets) para que el cliente lo vea en vivo.
+ * Estrategia resiliente:
+ * 1) Intenta POST con text/plain (compatible con Apps Script doPost sin preflight CORS).
+ * 2) Si POST falla o es rechazado (ej. redirección CORS en Safari o doPost sin esa ruta),
+ *    hace fallback automático a GET con query params.
+ */
 export async function pushQROrderStatus(
   orderId: string,
-  fulfillmentStatus: FulfillmentStatus
+  fulfillmentStatus: FulfillmentStatus,
+  orderNotes?: string
 ): Promise<{ ok: boolean; estado: string; error?: string }> {
-  const codigo = orderId.replace('ped_qr_', '').trim().toUpperCase();
+  const codigo = extractQROrderCode(orderId, orderNotes);
   const estado = SHEET_STATUS_MAP[fulfillmentStatus] ?? 'Confirmado';
   const { url, pin } = loadQRConfig();
 
-  if (!url || !pin) {
+  const urlError = validateScriptUrl(url);
+  if (urlError || !pin.trim()) {
     return {
       ok: false,
       estado,
-      error: 'Configura tu URL y OWNER_PIN en el botón ⚙️ de Pedidos QR.',
+      error: urlError || 'Configura tu OWNER_PIN en el botón ⚙️ de Pedidos QR.',
     };
   }
 
+  const baseUrl = url.trim();
+  const cleanPin = pin.trim();
+  let lastError = 'Error de conexión.';
+
+  // Attempt 1: POST JSON as text/plain (avoids CORS preflight)
   try {
-    const res = await fetch(url, {
+    const res = await fetch(baseUrl, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       redirect: 'follow',
+      cache: 'no-store',
       body: JSON.stringify({
         action: 'actualizar_estado',
-        pin,
+        pin: cleanPin,
         codigo,
+        code: codigo,
         estado,
+        status: estado,
       }),
     });
 
-    if (!res.ok) {
-      return { ok: false, estado, error: `HTTP ${res.status}` };
+    if (res.ok) {
+      const text = await res.text();
+      const parsed = parseAppsScriptResponse(text);
+      if (parsed.json && !Array.isArray(parsed.json)) {
+        if (parsed.json.ok === false || parsed.json.error) {
+          lastError = String(parsed.json.error || parsed.json.message || 'No se pudo actualizar en Sheets.');
+        } else {
+          return { ok: true, estado };
+        }
+      } else if (Array.isArray(parsed.json)) {
+        return { ok: true, estado };
+      } else {
+        lastError = parsed.errorMessage || 'Respuesta POST inválida.';
+      }
+    } else {
+      lastError = `HTTP ${res.status}`;
     }
+  } catch (err) {
+    lastError = err instanceof Error ? err.message : 'Error en POST.';
+  }
 
-    const data = (await res.json()) as { ok?: boolean; error?: string };
-    if (data && data.ok === false) {
-      return { ok: false, estado, error: data.error || 'No se pudo actualizar en Sheets.' };
+  // Attempt 2: GET fallback (handles Safari POST-redirect issues or scripts handling actualizar_estado in doGet)
+  try {
+    const sep = baseUrl.includes('?') ? '&' : '?';
+    const query = new URLSearchParams({
+      action: 'actualizar_estado',
+      pin: cleanPin,
+      codigo,
+      code: codigo,
+      estado,
+      status: estado,
+      _ts: String(Date.now()),
+    });
+    const resGet = await fetch(`${baseUrl}${sep}${query.toString()}`, {
+      method: 'GET',
+      redirect: 'follow',
+      cache: 'no-store',
+    });
+
+    if (resGet.ok) {
+      const text = await resGet.text();
+      const parsed = parseAppsScriptResponse(text);
+      if (parsed.json && !Array.isArray(parsed.json)) {
+        if (parsed.json.ok === false || parsed.json.error) {
+          return {
+            ok: false,
+            estado,
+            error: String(parsed.json.error || parsed.json.message || lastError),
+          };
+        }
+        return { ok: true, estado };
+      }
+      return {
+        ok: false,
+        estado,
+        error: parsed.errorMessage || lastError,
+      };
     }
-
-    return { ok: true, estado };
+    return { ok: false, estado, error: `HTTP ${resGet.status}` };
   } catch (err) {
     return {
       ok: false,
       estado,
-      error: err instanceof Error ? err.message : 'Error de conexión.',
+      error: err instanceof Error ? err.message : lastError,
     };
   }
 }

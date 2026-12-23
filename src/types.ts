@@ -5,6 +5,7 @@ export type TabId =
   | 'recetas'
   | 'compras'
   | 'inventario'
+  | 'stock'
   | 'pedidos'
   | 'produccion'
   | 'pagos'
@@ -213,6 +214,19 @@ export interface ProjectionState {
   weeklyGoalUsd: number;
 }
 
+export type StockUnitKey = 'chispitas' | 'craqueladas' | 'rellenas' | 'roles';
+
+export type BakedStock = Record<StockUnitKey, number>;
+
+export interface BakedStockMovement {
+  id: string;
+  date: string;
+  key: StockUnitKey;
+  delta: number;
+  reason: string;
+  type: 'entrada' | 'salida' | 'ajuste';
+}
+
 export interface AppState {
   weekKey: string;
   bcv: number;
@@ -230,6 +244,8 @@ export interface AppState {
   comprasAddedToInv: Record<string, boolean>;
   inventario: InventarioItem[];
   invMovements: InvMovement[];
+  bakedStock?: BakedStock;
+  bakedStockMovements?: BakedStockMovement[];
   recetasRealizadas: RecetaRealizadaLog[];
   pruebasLog: PruebaLog[];
   planSemanalRecetas: PlanSemanalItem[];

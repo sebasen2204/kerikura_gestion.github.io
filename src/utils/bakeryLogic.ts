@@ -1,7 +1,10 @@
 import {
   AppState,
+  BakedStock,
   CatalogItem,
   FulfillmentStatus,
+  OrderItem,
+  StockUnitKey,
   InventarioItem,
   PagoMovilInfo,
   Pedido,
@@ -106,7 +109,7 @@ export interface ProductionTraysSummary {
   totalUnits: number;
 }
 
-const PRODUCT_TRAY_BREAKDOWN: Record<string, Partial<Record<TrayProductKey, number>>> = {
+export const PRODUCT_TRAY_BREAKDOWN: Record<string, Partial<Record<TrayProductKey, number>>> = {
   chispas: { chispitas: 5 },
   craqueladas: { craqueladas: 2 },
   rellena: { rellenas: 1 },
@@ -760,4 +763,146 @@ export function saveStateToStorage(state: AppState): boolean {
   } catch {
     return false;
   }
+}
+
+export const EMPTY_BAKED_STOCK: BakedStock = {
+  chispitas: 0,
+  craqueladas: 0,
+  rellenas: 0,
+  roles: 0,
+};
+
+export const STOCK_META: Array<{
+  key: StockUnitKey;
+  label: string;
+  shortLabel: string;
+  unitLabel: string;
+}> = [
+  { key: 'chispitas', label: 'Chispitas Clásicas', shortLabel: 'Chispitas', unitLabel: 'galletas' },
+  { key: 'craqueladas', label: 'Craqueladas de Cacao', shortLabel: 'Craqueladas', unitLabel: 'galletas' },
+  { key: 'rellenas', label: 'Grandes Rellenas', shortLabel: 'Rellenas', unitLabel: 'galletas' },
+  { key: 'roles', label: 'Roles de Canela', shortLabel: 'Roles', unitLabel: 'roles' },
+];
+
+export function calcOrderBakedUnits(items: OrderItem[]): BakedStock {
+  const needed: BakedStock = { chispitas: 0, craqueladas: 0, rellenas: 0, roles: 0 };
+  for (const item of items) {
+    if (item.qty <= 0) continue;
+    const breakdown = PRODUCT_TRAY_BREAKDOWN[item.catalogId];
+    if (!breakdown) continue;
+    for (const [k, perPack] of Object.entries(breakdown) as Array<[StockUnitKey, number]>) {
+      if (perPack) needed[k] += perPack * item.qty;
+    }
+  }
+  return needed;
+}
+
+interface StockBundleRule {
+  id: string;
+  label: string;
+  desc: string;
+  needs: Partial<Record<StockUnitKey, number>>;
+  priceFallbackUsd: number;
+}
+
+const STOCK_BUNDLE_RULES: StockBundleRule[] = [
+  {
+    id: 'caja_domingo',
+    label: 'Caja Vecino de Domingo',
+    desc: '2 roles + 5 chispitas + 2 craqueladas',
+    needs: { roles: 2, chispitas: 5, craqueladas: 2 },
+    priceFallbackUsd: 9.0,
+  },
+  {
+    id: 'pack_post',
+    label: 'Pack Post-Entreno',
+    desc: '2 grandes rellenas',
+    needs: { rellenas: 2 },
+    priceFallbackUsd: 3.5,
+  },
+  {
+    id: 'combo_recreo',
+    label: 'Combo Recreo',
+    desc: '5 chispitas + 1 craquelada',
+    needs: { chispitas: 5, craqueladas: 1 },
+    priceFallbackUsd: 2.5,
+  },
+  {
+    id: 'chispas',
+    label: 'Paquete Chispitas Clásicas',
+    desc: '5 galletas/paq',
+    needs: { chispitas: 5 },
+    priceFallbackUsd: 2.0,
+  },
+  {
+    id: 'craqueladas',
+    label: 'Paquete Craqueladas de Cacao',
+    desc: '2 galletas/paq',
+    needs: { craqueladas: 2 },
+    priceFallbackUsd: 2.5,
+  },
+  {
+    id: 'rellena',
+    label: 'Grande Rellena (individual)',
+    desc: '1 galleta rellena',
+    needs: { rellenas: 1 },
+    priceFallbackUsd: 2.5,
+  },
+  {
+    id: 'rol',
+    label: 'Rol de Canela (individual)',
+    desc: '1 rol de canela',
+    needs: { roles: 1 },
+    priceFallbackUsd: 3.0,
+  },
+];
+
+function maxCanBuild(stock: BakedStock, needs: Partial<Record<StockUnitKey, number>>): number {
+  let max = Infinity;
+  for (const [k, req] of Object.entries(needs) as Array<[StockUnitKey, number]>) {
+    if (!req || req <= 0) continue;
+    const avail = Math.max(0, stock[k] ?? 0);
+    max = Math.min(max, Math.floor(avail / req));
+  }
+  return max === Infinity ? 0 : max;
+}
+
+export function computeBakedStockSummary(stock: BakedStock, mode: 'combos' | 'paquetes') {
+  const safeStock: BakedStock = {
+    chispitas: Math.max(0, stock.chispitas ?? 0),
+    craqueladas: Math.max(0, stock.craqueladas ?? 0),
+    rellenas: Math.max(0, stock.rellenas ?? 0),
+    roles: Math.max(0, stock.roles ?? 0),
+  };
+
+  const armables = STOCK_BUNDLE_RULES.map((r) => ({
+    ...r,
+    count: maxCanBuild(safeStock, r.needs),
+  }));
+
+  const priorityOrder =
+    mode === 'combos'
+      ? ['caja_domingo', 'pack_post', 'combo_recreo', 'chispas', 'craqueladas', 'rellena', 'rol']
+      : ['chispas', 'craqueladas', 'rellena', 'rol', 'caja_domingo', 'pack_post', 'combo_recreo'];
+
+  const pool: BakedStock = { ...safeStock };
+  const recommended: Array<StockBundleRule & { count: number }> = [];
+
+  for (const id of priorityOrder) {
+    const rule = STOCK_BUNDLE_RULES.find((r) => r.id === id);
+    if (!rule) continue;
+    const count = maxCanBuild(pool, rule.needs);
+    if (count > 0) {
+      recommended.push({ ...rule, count });
+      for (const [k, req] of Object.entries(rule.needs) as Array<[StockUnitKey, number]>) {
+        if (req) pool[k] = Math.max(0, pool[k] - req * count);
+      }
+    }
+  }
+
+  return {
+    armables,
+    recommended,
+    leftovers: pool,
+  };
 }

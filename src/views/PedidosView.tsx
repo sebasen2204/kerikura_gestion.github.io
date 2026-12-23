@@ -25,6 +25,7 @@ import {
   fetchQROrders,
   loadQRConfig,
   saveQRConfig,
+  testQRConnection,
 } from '../utils/qrOrdersSync';
 import { ConfirmDialog, Modal } from '../components/Modal';
 
@@ -34,7 +35,9 @@ interface PedidosViewProps {
   onViewConfirm: (pedido: Pedido) => void;
   onDeleteOrder: (id: string) => void;
   onNavigateToProduction: () => void;
-  onImportQROrders: (orders: Pedido[]) => number;
+  onImportQROrders: (orders: Pedido[]) => { added: number; updated: number };
+  qrSyncErrors?: Record<string, string>;
+  onRetryQRSync?: (id: string) => void;
   onToast: (message: string, kind?: 'success' | 'error' | 'info' | 'warning') => void;
 }
 
@@ -66,6 +69,8 @@ export const PedidosView: React.FC<PedidosViewProps> = ({
   onDeleteOrder,
   onNavigateToProduction,
   onImportQROrders,
+  qrSyncErrors = {},
+  onRetryQRSync,
   onToast,
 }) => {
   const [filter, setFilter] = useState<'todos' | FulfillmentStatus>('todos');
@@ -74,21 +79,30 @@ export const PedidosView: React.FC<PedidosViewProps> = ({
   const [qrLoading, setQrLoading] = useState(false);
   const [qrUrl, setQrUrl] = useState(() => loadQRConfig().url);
   const [qrPin, setQrPin] = useState(() => loadQRConfig().pin);
+  const [qrTestMsg, setQrTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [qrTesting, setQrTesting] = useState(false);
 
-  const runFetchQR = async (urlToUse: string, pinToUse: string) => {
+  const runFetchQR = async (urlToUse?: string, pinToUse?: string) => {
+    const fresh = loadQRConfig();
+    const activeUrl = (urlToUse ?? fresh.url).trim();
+    const activePin = (pinToUse ?? fresh.pin).trim();
+
     if (!navigator.onLine) {
       onToast('Sin conexión a internet para traer Pedidos QR.', 'warning');
       return;
     }
-    if (!pinToUse.trim()) {
+    if (!activeUrl || !activePin) {
+      setQrUrl(activeUrl);
+      setQrPin(activePin);
+      setQrTestMsg(null);
       setShowQRConfig(true);
-      onToast('Ingresa tu clave OWNER_PIN de Pedidos_QR.gs para conectar.', 'info');
+      onToast('Configura tu URL /exec y OWNER_PIN de Pedidos_QR.gs para conectar.', 'info');
       return;
     }
     setQrLoading(true);
     try {
       const fetched = await fetchQROrders(
-        { url: urlToUse, pin: pinToUse },
+        { url: activeUrl, pin: activePin },
         state.catalog,
         state.bcv
       );
@@ -96,14 +110,15 @@ export const PedidosView: React.FC<PedidosViewProps> = ({
         onToast('No se encontraron pedidos en la pestaña Pedidos_QR.', 'info');
         return;
       }
-      const addedCount = onImportQROrders(fetched);
-      if (addedCount > 0) {
-        onToast(
-          `+${addedCount} pedido(s) nuevo(s) importado(s) desde Pedidos QR`,
-          'success'
-        );
+      const { added, updated } = onImportQROrders(fetched);
+      if (added > 0 && updated > 0) {
+        onToast(`+${added} nuevo(s) y ${updated} actualizado(s) desde Pedidos QR`, 'success');
+      } else if (added > 0) {
+        onToast(`+${added} pedido(s) nuevo(s) importado(s) desde Pedidos QR`, 'success');
+      } else if (updated > 0) {
+        onToast(`${updated} pedido(s) QR actualizado(s) desde Sheets`, 'success');
       } else {
-        onToast('Todo al día: los pedidos QR ya estaban importados.', 'info');
+        onToast('Todo al día: los pedidos QR ya estaban sincronizados.', 'info');
       }
     } catch (err) {
       const msg =
@@ -170,7 +185,7 @@ export const PedidosView: React.FC<PedidosViewProps> = ({
             <button
               type="button"
               disabled={qrLoading}
-              onClick={() => runFetchQR(qrUrl, qrPin)}
+              onClick={() => runFetchQR()}
               className="inline-flex items-center gap-1.5 bg-cancha hover:bg-cancha/90 disabled:opacity-60 text-tiza px-3.5 py-2 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
             >
               {qrLoading ? (
@@ -182,7 +197,7 @@ export const PedidosView: React.FC<PedidosViewProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => setShowQRConfig(true)}
+              onClick={() => { const cfg = loadQRConfig(); setQrUrl(cfg.url); setQrPin(cfg.pin); setQrTestMsg(null); setShowQRConfig(true); }}
               title="Configurar conexión Pedidos QR"
               aria-label="Configurar conexión Pedidos QR"
               className="inline-flex items-center justify-center bg-cancha/90 hover:bg-cancha text-tiza px-2.5 py-2 border-l border-tiza/20 cursor-pointer shrink-0"
@@ -308,6 +323,16 @@ export const PedidosView: React.FC<PedidosViewProps> = ({
                         <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-cancha/15 text-cancha">
                           QR
                         </span>
+                      )}
+                      {qrSyncErrors[pedido.id] && (
+                        <button
+                          type="button"
+                          onClick={() => onRetryQRSync?.(pedido.id)}
+                          title={qrSyncErrors[pedido.id]}
+                          className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-cereza/15 text-cereza hover:bg-cereza/25 cursor-pointer"
+                        >
+                          Sin sync · Reintentar
+                        </button>
                       )}
                       <h3 className="font-display text-base font-bold text-cacao">
                         {pedido.client}
@@ -446,11 +471,38 @@ export const PedidosView: React.FC<PedidosViewProps> = ({
               className="w-full rounded-lg border border-cacao/20 bg-white px-3 py-2 text-xs text-cacao focus:border-dorado focus:outline-none"
             />
             <p className="text-[11px] text-cacao/60">
-              Los pedidos QR ya importados nunca se duplican al volver a presionar el botón.
+              Debe ser la <strong>misma URL /exec</strong> que tiene tu app de clientes (<code>kerikura.github.io</code>). Los pedidos ya importados no se duplican.
             </p>
           </div>
 
-          <div className="flex items-center justify-end gap-2 pt-2">
+          {qrTestMsg && (
+            <div
+              className={`rounded-lg px-3 py-2 text-[11px] font-semibold border ${
+                qrTestMsg.ok
+                  ? 'bg-cancha/10 border-cancha/30 text-cancha'
+                  : 'bg-cereza/10 border-cereza/30 text-cereza'
+              }`}
+            >
+              {qrTestMsg.text}
+            </div>
+          )}
+
+          <div className="flex items-center justify-between gap-2 pt-2">
+            <button
+              type="button"
+              disabled={qrTesting}
+              onClick={async () => {
+                setQrTesting(true);
+                setQrTestMsg(null);
+                const res = await testQRConnection({ url: qrUrl, pin: qrPin });
+                setQrTestMsg({ ok: res.ok, text: res.message });
+                setQrTesting(false);
+              }}
+              className="px-3 py-2 text-xs font-semibold rounded-lg border border-cancha/35 bg-cancha/10 hover:bg-cancha/20 text-cancha cursor-pointer disabled:opacity-60"
+            >
+              {qrTesting ? 'Probando...' : 'Probar conexión'}
+            </button>
+            <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => setShowQRConfig(false)}
@@ -465,6 +517,7 @@ export const PedidosView: React.FC<PedidosViewProps> = ({
               <DownloadCloud className="h-3.5 w-3.5" />
               Guardar y traer pedidos
             </button>
+            </div>
           </div>
         </form>
       </Modal>
