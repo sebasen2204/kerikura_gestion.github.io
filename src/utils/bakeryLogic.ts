@@ -130,6 +130,40 @@ const TRAY_META: Array<{ key: TrayProductKey; label: string; unitLabel: string }
  * Calcula las bandejas necesarias considerando únicamente pedidos en estado "confirmado".
  * Al pasar a "en_produccion", "en_camino" o "entregado", el pedido sale automáticamente de la tanda.
  */
+
+export function resolveProductBreakdown(item: {
+  catalogId?: string;
+  name?: string;
+}): Partial<Record<TrayProductKey, number>> | undefined {
+  const id = (item.catalogId ?? '').trim().toLowerCase();
+  if (id && PRODUCT_TRAY_BREAKDOWN[id]) {
+    return PRODUCT_TRAY_BREAKDOWN[id];
+  }
+  const n = normalizeName(`${item.catalogId ?? ''} ${item.name ?? ''}`);
+  if (n.includes('caja') && n.includes('domingo')) {
+    return { roles: 2, chispitas: 5, craqueladas: 2 };
+  }
+  if (n.includes('post') || (n.includes('pack') && n.includes('entreno'))) {
+    return { rellenas: 2 };
+  }
+  if (n.includes('combo') && n.includes('recreo')) {
+    return { chispitas: 5, craqueladas: 1 };
+  }
+  if (n.includes('chisp')) {
+    return { chispitas: 5 };
+  }
+  if (n.includes('craquel') || n.includes('crinkle')) {
+    return { craqueladas: 2 };
+  }
+  if (n.includes('rellen') || n.includes('grande')) {
+    return { rellenas: 1 };
+  }
+  if (n.includes('rol') || n.includes('canela')) {
+    return { roles: 1 };
+  }
+  return undefined;
+}
+
 export function computeProductionTrays(pedidos: Pedido[]): ProductionTraysSummary {
   const confirmedOrders = pedidos.filter((p) => p.fulfillmentStatus === 'confirmado');
 
@@ -155,7 +189,7 @@ export function computeProductionTrays(pedidos: Pedido[]): ProductionTraysSummar
   for (const pedido of confirmedOrders) {
     for (const item of pedido.items) {
       if (item.qty <= 0) continue;
-      const breakdown = PRODUCT_TRAY_BREAKDOWN[item.catalogId];
+      const breakdown = resolveProductBreakdown(item);
       if (!breakdown) continue;
       for (const [k, perPack] of Object.entries(breakdown) as Array<[TrayProductKey, number]>) {
         if (!perPack) continue;
@@ -788,7 +822,7 @@ export function calcOrderBakedUnits(items: OrderItem[]): BakedStock {
   const needed: BakedStock = { chispitas: 0, craqueladas: 0, rellenas: 0, roles: 0 };
   for (const item of items) {
     if (item.qty <= 0) continue;
-    const breakdown = PRODUCT_TRAY_BREAKDOWN[item.catalogId];
+    const breakdown = resolveProductBreakdown(item);
     if (!breakdown) continue;
     for (const [k, perPack] of Object.entries(breakdown) as Array<[StockUnitKey, number]>) {
       if (perPack) needed[k] += perPack * item.qty;
