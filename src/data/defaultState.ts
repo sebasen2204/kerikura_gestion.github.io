@@ -13,6 +13,7 @@ export const OFFICIAL_PRICES_V2: Record<string, number> = {
   combo_recreo: 2.5,
   pack_post: 3.5,
   caja_domingo: 9.0,
+  red_velvet: 3.0, // agregada 24/12/2026
 };
 
 export const PRODUCT_IMAGES = {
@@ -29,6 +30,7 @@ export const OFFICIAL_DEFAULT_IMAGES: Record<string, string | undefined> = {
   combo_recreo: undefined,
   pack_post: undefined,
   caja_domingo: undefined,
+  red_velvet: undefined,
 };
 
 export function getMondayKey(date: Date = new Date()): string {
@@ -208,6 +210,19 @@ export function createDefaultState(): AppState {
         accentBg: '#FCBF49',
         category: 'Combos',
       },
+      {
+        id: 'red_velvet',
+        name: 'Red Velvet Rellena',
+        desc: '1 ud (75 g + 15 g queso crema)', // agregada 24/12/2026 · 12/bandeja
+        priceUsd: OFFICIAL_PRICES_V2.red_velvet,
+        costUsd: 1.01,
+        isCombo: false,
+        recipeId: 'rec_red_velvet',
+        recipeYieldShare: 1,
+        defaultImage: OFFICIAL_DEFAULT_IMAGES.red_velvet,
+        accentBg: '#9B1B30',
+        category: 'Galletas',
+      },
     ],
     recipes: [
       {
@@ -269,6 +284,32 @@ export function createDefaultState(): AppState {
           { id: 'ing_ro_7', name: 'Queso Crema', pkgPriceBs: 4900, pkgQty: 300, usedQty: 240, unit: 'g', provider: 'Distribuidora Central', brand: 'Paisana' },
           { id: 'ing_ro_8', name: 'Azúcar Glass (Nevazúcar)', pkgPriceBs: 2450, pkgQty: 500, usedQty: 220, unit: 'g', provider: 'Casa Pastelera', brand: 'Nevazúcar' },
           { id: 'ing_ro_9', name: 'Cajas Individuales Rol', pkgPriceBs: 5200, pkgQty: 25, usedQty: 12, unit: 'uds', provider: 'Empaques Express', brand: 'Kraft Pro' },
+        ],
+      },
+      {
+        id: 'rec_red_velvet',
+        name: 'Galletas Red Velvet Rellenas',
+        yieldLabel: 'Rinde 32 uds (12 por bandeja)',
+        yieldUnits: 32,
+        yieldUnitName: 'uds',
+        bakeTemp: '180 °C',
+        bakeTime: '16-20 min',
+        notes: 'Sin vinagre (actualizado 24/12/2026). Congelar bolitas de 15 g de queso crema y refrigerar masa armada mín. 1 hora. Rendimiento: 12 por bandeja.',
+        ingredients: [
+          { id: 'ing_rv_1', name: 'Margarina Mavesa', pkgPriceBs: 1783.1, pkgQty: 250, usedQty: 500, unit: 'g', provider: 'Dispro Alimentos', brand: 'Mavesa' },
+          { id: 'ing_rv_2', name: 'Azúcar Blanca', pkgPriceBs: 2812.06, pkgQty: 1000, usedQty: 200, unit: 'g', provider: 'Farmatodo', brand: 'Montalbán' },
+          { id: 'ing_rv_3', name: 'Azúcar Morena', pkgPriceBs: 5624.12, pkgQty: 1000, usedQty: 200, unit: 'g', provider: 'Farmatodo', brand: 'Montalbán' },
+          { id: 'ing_rv_4', name: 'Harina Repostera', pkgPriceBs: 1090.73, pkgQty: 1000, usedQty: 855, unit: 'g', provider: 'Dispro Alimentos', brand: 'Aveiro' },
+          { id: 'ing_rv_5', name: 'Cacao en Polvo', pkgPriceBs: 29057.97, pkgQty: 800, usedQty: 45, unit: 'g', provider: 'MercadoLibre', brand: 'KKO Real' },
+          { id: 'ing_rv_6', name: 'Gotas Chocolate Blanco', pkgPriceBs: 3157.61, pkgQty: 250, usedQty: 400, unit: 'g', provider: 'Dispro Alimentos', brand: 'Kron' },
+          { id: 'ing_rv_7', name: 'Colorante en Gel Rojo', pkgPriceBs: 2849.55, pkgQty: 1, usedQty: 1, unit: 'uds', provider: 'Dispro Alimentos', brand: 'Arte Sheila' },
+          { id: 'ing_rv_8', name: 'Queso Crema (Relleno)', pkgPriceBs: 12148.11, pkgQty: 360, usedQty: 360, unit: 'g', provider: 'Farmatodo', brand: 'Bufikrim' },
+          { id: 'ing_rv_9', name: 'Azúcar Glass (Relleno)', pkgPriceBs: 6561.48, pkgQty: 900, usedQty: 120, unit: 'g', provider: "Plaza's", brand: 'Montalbán' },
+          { id: 'ing_rv_10', name: 'Maicena', pkgPriceBs: 4686.77, pkgQty: 400, usedQty: 20, unit: 'g', provider: 'Farmatodo', brand: 'Americana' },
+          { id: 'ing_rv_11', name: 'Levadura', pkgPriceBs: 6561.48, pkgQty: 500, usedQty: 10, unit: 'g', provider: "Plaza's", brand: 'Aveiro' },
+          { id: 'ing_rv_12', name: 'Huevos', pkgPriceBs: 6561.48, pkgQty: 30, usedQty: 3, unit: 'uds', provider: 'Emporium', brand: 'Estándar' },
+          { id: 'ing_rv_13', name: 'Esencia de Vainilla', pkgPriceBs: 5624.12, pkgQty: 150, usedQty: 12, unit: 'ml', provider: 'Farmatodo', brand: 'McCormick' },
+          { id: 'ing_rv_14', name: 'Bolsas Celofán 8x12', pkgPriceBs: 5624.12, pkgQty: 100, usedQty: 32, unit: 'uds', provider: 'MercadoLibre', brand: 'Estándar' },
         ],
       },
       {
@@ -571,23 +612,3 @@ export function createDefaultState(): AppState {
     },
   };
 }
-// En OFFICIAL_PRICES_V2:
-red_velvet: 3.0,
-
-// En OFFICIAL_DEFAULT_IMAGES:
-red_velvet: undefined, // reemplazar cuando subas la foto
-
-// En catalog (dentro de createDefaultState):
-{
-  id: 'red_velvet',
-  name: 'Red Velvet Rellena',
-  desc: '1 ud (75 g + 15 g queso crema)', // agregada 24/12/2026 · 12/bandeja
-  priceUsd: OFFICIAL_PRICES_V2.red_velvet,
-  costUsd: 1.01,
-  isCombo: false,
-  recipeId: 'rec_red_velvet',
-  recipeYieldShare: 1,
-  defaultImage: OFFICIAL_DEFAULT_IMAGES.red_velvet,
-  accentBg: '#9B1B30',
-  category: 'Galletas',
-},
