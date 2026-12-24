@@ -571,3 +571,23 @@ export function createDefaultState(): AppState {
     },
   };
 }
+// En OFFICIAL_PRICES_V2:
+red_velvet: 3.0,
+
+// En OFFICIAL_DEFAULT_IMAGES:
+red_velvet: undefined, // reemplazar cuando subas la foto
+
+// En catalog (dentro de createDefaultState):
+{
+  id: 'red_velvet',
+  name: 'Red Velvet Rellena',
+  desc: '1 ud (75 g + 15 g queso crema)', // agregada 24/12/2026 · 12/bandeja
+  priceUsd: OFFICIAL_PRICES_V2.red_velvet,
+  costUsd: 1.01,
+  isCombo: false,
+  recipeId: 'rec_red_velvet',
+  recipeYieldShare: 1,
+  defaultImage: OFFICIAL_DEFAULT_IMAGES.red_velvet,
+  accentBg: '#9B1B30',
+  category: 'Galletas',
+},
