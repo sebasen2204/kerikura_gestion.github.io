@@ -18,7 +18,8 @@ export interface QRConfig {
 export function loadQRConfig(): QRConfig {
   try {
     const savedUrl = window.localStorage.getItem(PEDIDOS_QR_URL_KEY);
-    const savedPin = window.localStorage.getItem(PEDIDOS_QR_PIN_KEY);
+    window.localStorage.removeItem(PEDIDOS_QR_PIN_KEY);
+    const savedPin = window.sessionStorage.getItem(PEDIDOS_QR_PIN_KEY);
     return {
       url: savedUrl && savedUrl.trim() ? savedUrl.trim() : DEFAULT_PEDIDOS_QR_URL,
       pin: savedPin ?? '',
@@ -31,11 +32,19 @@ export function loadQRConfig(): QRConfig {
 export function saveQRConfig(config: QRConfig): void {
   try {
     window.localStorage.setItem(PEDIDOS_QR_URL_KEY, config.url.trim());
-    window.localStorage.setItem(PEDIDOS_QR_PIN_KEY, config.pin.trim());
+    window.localStorage.removeItem(PEDIDOS_QR_PIN_KEY);
+    window.sessionStorage.setItem(PEDIDOS_QR_PIN_KEY, config.pin.trim());
   } catch {
     // ignore storage errors
   }
 }
+
+export const QR_ID_ALIASES: Record<string, string> = {
+  chispitas: 'chispas', chispas_clasicas: 'chispas', rol_canela: 'rol',
+  pack_post_entreno: 'pack_post', grande_rellena: 'rellena', rellena_grande: 'rellena',
+  caja_vecino: 'caja_domingo', caja_vecino_de_domingo: 'caja_domingo', combo_recreo: 'combo_recreo',
+  red_velvet_rellena: 'red_velvet',
+};
 
 const SHEET_STATUS_MAP: Record<FulfillmentStatus, string> = {
   confirmado: 'Confirmado',
@@ -193,7 +202,7 @@ function parseOrderItems(
 
     const matched = catalog.find(
       (c) =>
-        (rawId && c.id === rawId) ||
+        (rawId && c.id === (QR_ID_ALIASES[rawId] ?? rawId)) ||
         (rawName && normalizeName(c.name) === normalizeName(rawName)) ||
         (rawName && normalizeName(c.name).includes(normalizeName(rawName))) ||
         (rawName && normalizeName(rawName).includes(normalizeName(c.name)))
@@ -245,12 +254,12 @@ export async function testQRConnection(
 
   try {
     const baseUrl = config.url.trim();
-    const sep = baseUrl.includes('?') ? '&' : '?';
-    const requestUrl = `${baseUrl}${sep}action=listar_pedidos&pin=${encodeURIComponent(pin)}&_ts=${Date.now()}`;
-    const res = await fetch(requestUrl, {
-      method: 'GET',
+    const res = await fetch(baseUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       redirect: 'follow',
       cache: 'no-store',
+      body: JSON.stringify({ action: 'listar_pedidos', pin }),
     });
     if (!res.ok) {
       return { ok: false, message: `Error HTTP ${res.status} desde Apps Script.` };
@@ -308,13 +317,12 @@ export async function fetchQROrders(
     throw new Error('Ingresa tu clave OWNER_PIN de Pedidos_QR.gs para leer los pedidos.');
   }
 
-  const separator = baseUrl.includes('?') ? '&' : '?';
-  const requestUrl = `${baseUrl}${separator}action=listar_pedidos&pin=${encodeURIComponent(pin)}&_ts=${Date.now()}`;
-
-  const res = await fetch(requestUrl, {
-    method: 'GET',
+  const res = await fetch(baseUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
     redirect: 'follow',
     cache: 'no-store',
+    body: JSON.stringify({ action: 'listar_pedidos', pin }),
   });
   if (!res.ok) {
     throw new Error(`El servidor respondió con error HTTP ${res.status}.`);
@@ -474,49 +482,5 @@ export async function pushQROrderStatus(
     lastError = err instanceof Error ? err.message : 'Error en POST.';
   }
 
-  // Attempt 2: GET fallback (handles Safari POST-redirect issues or scripts handling actualizar_estado in doGet)
-  try {
-    const sep = baseUrl.includes('?') ? '&' : '?';
-    const query = new URLSearchParams({
-      action: 'actualizar_estado',
-      pin: cleanPin,
-      codigo,
-      code: codigo,
-      estado,
-      status: estado,
-      _ts: String(Date.now()),
-    });
-    const resGet = await fetch(`${baseUrl}${sep}${query.toString()}`, {
-      method: 'GET',
-      redirect: 'follow',
-      cache: 'no-store',
-    });
-
-    if (resGet.ok) {
-      const text = await resGet.text();
-      const parsed = parseAppsScriptResponse(text);
-      if (parsed.json && !Array.isArray(parsed.json)) {
-        if (parsed.json.ok === false || parsed.json.error) {
-          return {
-            ok: false,
-            estado,
-            error: String(parsed.json.error || parsed.json.message || lastError),
-          };
-        }
-        return { ok: true, estado };
-      }
-      return {
-        ok: false,
-        estado,
-        error: parsed.errorMessage || lastError,
-      };
-    }
-    return { ok: false, estado, error: `HTTP ${resGet.status}` };
-  } catch (err) {
-    return {
-      ok: false,
-      estado,
-      error: err instanceof Error ? err.message : lastError,
-    };
-  }
+  return { ok: false, estado, error: lastError };
 }

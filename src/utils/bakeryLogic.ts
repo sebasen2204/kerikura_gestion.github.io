@@ -85,6 +85,7 @@ export const TRAY_CAPACITIES = {
   craqueladas: 16,
   rellenas: 12,
   roles: 12,
+  red_velvet: 12,
 } as const;
 
 export type TrayProductKey = keyof typeof TRAY_CAPACITIES;
@@ -117,6 +118,12 @@ export const PRODUCT_TRAY_BREAKDOWN: Record<string, Partial<Record<TrayProductKe
   combo_recreo: { chispitas: 5, craqueladas: 1 },
   pack_post: { rellenas: 2 },
   caja_domingo: { roles: 2, chispitas: 5, craqueladas: 2 },
+  red_velvet: { red_velvet: 1 },
+  // Alias de pedidos QR
+  chispitas: { chispitas: 5 },
+  rol_canela: { roles: 1 },
+  pack_post_entreno: { rellenas: 2 },
+  grande_rellena: { rellenas: 1 },
 };
 
 const TRAY_META: Array<{ key: TrayProductKey; label: string; unitLabel: string }> = [
@@ -124,6 +131,7 @@ const TRAY_META: Array<{ key: TrayProductKey; label: string; unitLabel: string }
   { key: 'craqueladas', label: 'Craqueladas de Cacao', unitLabel: 'galletas' },
   { key: 'rellenas', label: 'Grandes Rellenas', unitLabel: 'galletas' },
   { key: 'roles', label: 'Roles de Canela', unitLabel: 'roles' },
+  { key: 'red_velvet', label: 'Red Velvet Rellena', unitLabel: 'galletas' },
 ];
 
 /**
@@ -172,18 +180,21 @@ export function computeProductionTrays(pedidos: Pedido[]): ProductionTraysSummar
     craqueladas: 0,
     rellenas: 0,
     roles: 0,
+    red_velvet: 0,
   };
   const orderIdSets: Record<TrayProductKey, Set<string>> = {
     chispitas: new Set(),
     craqueladas: new Set(),
     rellenas: new Set(),
     roles: new Set(),
+    red_velvet: new Set(),
   };
   const clientSets: Record<TrayProductKey, Set<string>> = {
     chispitas: new Set(),
     craqueladas: new Set(),
     rellenas: new Set(),
     roles: new Set(),
+    red_velvet: new Set(),
   };
 
   for (const pedido of confirmedOrders) {
@@ -240,60 +251,48 @@ export function computeProductionTrays(pedidos: Pedido[]): ProductionTraysSummar
  */
 export function migrateStateToV2(
   state: AppState,
-  defaultCatalog: CatalogItem[]
+  defaultCatalog: CatalogItem[],
+  defaultRecipes: Recipe[] = []
 ): { state: AppState; didMigrate: boolean } {
-  const needsBrandUpdate = (state.brandVersion ?? 0) < BRAND_VERSION;
+  const catalogIds = new Set(state.catalog.map((c) => c.id));
+  const missingCatalog = defaultCatalog.filter((c) => !catalogIds.has(c.id));
+  const recipeIds = new Set((state.recipes ?? []).map((r) => r.id));
+  const missingRecipes = defaultRecipes.filter((r) => !recipeIds.has(r.id));
+  const officialLabels: [string, string, string] = ['Reinversión', 'Ahorro USDT', 'Personal'];
+  const labelsOld = JSON.stringify(state.splitLabels) !== JSON.stringify(officialLabels);
   const needsFulfillmentBackfill = state.pedidos.some((p) => !p.fulfillmentStatus);
-
-  if (!needsBrandUpdate && !needsFulfillmentBackfill) {
+  const needsBrandUpdate = (state.brandVersion ?? 0) < BRAND_VERSION;
+  if (!needsBrandUpdate && !needsFulfillmentBackfill && !missingCatalog.length && !missingRecipes.length && !labelsOld) {
     return { state, didMigrate: false };
   }
-
-  const defaultAccentMap = new Map<string, string>();
-  defaultCatalog.forEach((c) => defaultAccentMap.set(c.id, c.accentBg));
-
+  const defaultMap = new Map(defaultCatalog.map((c) => [c.id, c]));
   const today = getTodayISO();
-  const nextPedidos = state.pedidos.map((p) => {
-    if (p.fulfillmentStatus) return p;
-    return {
-      ...p,
-      fulfillmentStatus: 'confirmado' as FulfillmentStatus,
-      statusUpdatedAt: p.statusUpdatedAt ?? today,
-    };
-  });
-
-  if (!needsBrandUpdate) {
-    return {
-      didMigrate: true,
-      state: {
-        ...state,
-        pedidos: nextPedidos,
-      },
-    };
-  }
-
   const nextCatalog = state.catalog.map((item) => {
-    const officialPrice = OFFICIAL_PRICES_V2[item.id];
-    const hasOfficialImageKey = Object.prototype.hasOwnProperty.call(
-      OFFICIAL_DEFAULT_IMAGES,
-      item.id
-    );
+    const def = defaultMap.get(item.id);
     return {
       ...item,
-      priceUsd: officialPrice ?? item.priceUsd,
-      defaultImage: hasOfficialImageKey ? OFFICIAL_DEFAULT_IMAGES[item.id] : item.defaultImage,
-      accentBg: defaultAccentMap.get(item.id) ?? item.accentBg,
+      name: def?.name ?? item.name,
+      priceUsd: OFFICIAL_PRICES_V2[item.id] ?? item.priceUsd,
+      costUsd: def?.costUsd ?? item.costUsd,
+      defaultImage: Object.prototype.hasOwnProperty.call(OFFICIAL_DEFAULT_IMAGES, item.id)
+        ? OFFICIAL_DEFAULT_IMAGES[item.id]
+        : item.defaultImage,
+      accentBg: def?.accentBg ?? item.accentBg,
     };
   });
-
   return {
     didMigrate: true,
     state: {
       ...state,
       bcv: DEFAULT_BCV,
       brandVersion: BRAND_VERSION,
-      catalog: nextCatalog,
-      pedidos: nextPedidos,
+      splitLabels: officialLabels,
+      catalog: [...nextCatalog, ...missingCatalog],
+      recipes: [...(state.recipes ?? []), ...missingRecipes],
+      bakedStock: { ...EMPTY_BAKED_STOCK, ...(state.bakedStock ?? {}) },
+      pedidos: state.pedidos.map((ped) =>
+        ped.fulfillmentStatus ? ped : { ...ped, fulfillmentStatus: 'confirmado' as FulfillmentStatus, statusUpdatedAt: ped.statusUpdatedAt ?? today }
+      ),
     },
   };
 }
@@ -804,6 +803,7 @@ export const EMPTY_BAKED_STOCK: BakedStock = {
   craqueladas: 0,
   rellenas: 0,
   roles: 0,
+  red_velvet: 0,
 };
 
 export const STOCK_META: Array<{
@@ -816,10 +816,11 @@ export const STOCK_META: Array<{
   { key: 'craqueladas', label: 'Craqueladas de Cacao', shortLabel: 'Craqueladas', unitLabel: 'galletas' },
   { key: 'rellenas', label: 'Grandes Rellenas', shortLabel: 'Rellenas', unitLabel: 'galletas' },
   { key: 'roles', label: 'Roles de Canela', shortLabel: 'Roles', unitLabel: 'roles' },
+  { key: 'red_velvet', label: 'Red Velvet Rellena', shortLabel: 'Red Velvet', unitLabel: 'galletas' },
 ];
 
 export function calcOrderBakedUnits(items: OrderItem[]): BakedStock {
-  const needed: BakedStock = { chispitas: 0, craqueladas: 0, rellenas: 0, roles: 0 };
+  const needed: BakedStock = { chispitas: 0, craqueladas: 0, rellenas: 0, roles: 0, red_velvet: 0 };
   for (const item of items) {
     if (item.qty <= 0) continue;
     const breakdown = resolveProductBreakdown(item);
@@ -907,6 +908,7 @@ export function computeBakedStockSummary(stock: BakedStock, mode: 'combos' | 'pa
     craqueladas: Math.max(0, stock.craqueladas ?? 0),
     rellenas: Math.max(0, stock.rellenas ?? 0),
     roles: Math.max(0, stock.roles ?? 0),
+    red_velvet: Math.max(0, stock.red_velvet ?? 0),
   };
 
   const armables = STOCK_BUNDLE_RULES.map((r) => ({

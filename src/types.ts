@@ -214,7 +214,7 @@ export interface ProjectionState {
   weeklyGoalUsd: number;
 }
 
-export type StockUnitKey = 'chispitas' | 'craqueladas' | 'rellenas' | 'roles';
+export type StockUnitKey = 'chispitas' | 'craqueladas' | 'rellenas' | 'roles' | 'red_velvet';
 
 export type BakedStock = Record<StockUnitKey, number>;
 

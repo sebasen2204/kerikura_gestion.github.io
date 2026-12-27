@@ -72,7 +72,7 @@ function initInitialState(): { state: AppState; didReset: boolean; didMigrate: b
     pagoMovilInfo: { ...defaults.pagoMovilInfo, ...(base.pagoMovilInfo ?? {}) },
     proj: { ...defaults.proj, ...(base.proj ?? {}) },
   };
-  const migrated = migrateStateToV2(merged, defaults.catalog);
+  const migrated = migrateStateToV2(merged, defaults.catalog, defaults.recipes);
   const reset = applyWeeklyResetIfNeeded(migrated.state);
   return { state: reset.state, didReset: reset.didReset, didMigrate: Boolean(stored && migrated.didMigrate) };
 }
@@ -193,7 +193,7 @@ export default function App() {
         throw new Error('Respuesta inválida');
       }
       const defaults = createDefaultState();
-      const migrated = migrateStateToV2(data, defaults.catalog);
+      const migrated = migrateStateToV2(data, defaults.catalog, defaults.recipes);
       setState(applyWeeklyResetIfNeeded(migrated.state).state);
       setSyncStatus('synced');
       pushToast('Estado cargado desde Google Sheets', 'success');
@@ -1138,7 +1138,7 @@ export default function App() {
         onPushToCloud={pushToCloud}
         onImportState={(newState) => {
           const defaults = createDefaultState();
-          const migrated = migrateStateToV2(newState, defaults.catalog);
+          const migrated = migrateStateToV2(newState, defaults.catalog, defaults.recipes);
           setState(applyWeeklyResetIfNeeded(migrated.state).state);
         }}
         onManualWeeklyReset={() => {

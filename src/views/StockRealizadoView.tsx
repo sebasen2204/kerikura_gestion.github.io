@@ -32,6 +32,7 @@ const SAMPLE_STOCK: BakedStock = {
   craqueladas: 16,
   rellenas: 12,
   roles: 12,
+  red_velvet: 12,
 };
 
 const BUNDLE_DEFS: Array<{
@@ -84,6 +85,13 @@ const BUNDLE_DEFS: Array<{
     priceFallbackUsd: 2.5,
   },
   {
+    id: 'red_velvet',
+    name: 'Red Velvet Rellena (individual)',
+    desc: '1 galleta rellena de queso crema',
+    needs: { red_velvet: 1 },
+    priceFallbackUsd: 3.0,
+  },
+  {
     id: 'rol',
     name: 'Rol de Canela (individual)',
     desc: '1 rol de canela',
@@ -118,10 +126,10 @@ export const StockRealizadoView: React.FC<StockRealizadoViewProps> = ({
     return map;
   }, [state.catalog]);
 
-  const totalUnits = stock.chispitas + stock.craqueladas + stock.rellenas + stock.roles;
+  const totalUnits = stock.chispitas + stock.craqueladas + stock.rellenas + stock.roles + (stock.red_velvet ?? 0);
 
   const simResult = useMemo(() => {
-    const used: BakedStock = { chispitas: 0, craqueladas: 0, rellenas: 0, roles: 0 };
+    const used: BakedStock = { chispitas: 0, craqueladas: 0, rellenas: 0, roles: 0, red_velvet: 0 };
     let revenueUsd = 0;
     for (const def of BUNDLE_DEFS) {
       const q = simQty[def.id] ?? 0;
@@ -137,6 +145,7 @@ export const StockRealizadoView: React.FC<StockRealizadoViewProps> = ({
       craqueladas: stock.craqueladas - used.craqueladas,
       rellenas: stock.rellenas - used.rellenas,
       roles: stock.roles - used.roles,
+      red_velvet: (stock.red_velvet ?? 0) - used.red_velvet,
     };
     const hasDeficit = Object.values(remaining).some((v) => v < 0);
     return { used, remaining, revenueUsd, hasDeficit };
