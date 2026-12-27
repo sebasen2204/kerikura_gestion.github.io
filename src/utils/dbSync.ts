@@ -39,8 +39,7 @@ export function hashState(state: unknown): string {
 
 export function loadDbSyncKey(): string {
   try {
-    window.localStorage.removeItem(DB_SYNC_KEY_KEY);
-    return window.sessionStorage.getItem(DB_SYNC_KEY_KEY) ?? '';
+    return window.localStorage.getItem(DB_SYNC_KEY_KEY) ?? '';
   } catch {
     return '';
   }
@@ -48,9 +47,8 @@ export function loadDbSyncKey(): string {
 
 export function saveDbSyncKey(key: string): void {
   try {
-    window.localStorage.removeItem(DB_SYNC_KEY_KEY);
-    if (key.trim()) window.sessionStorage.setItem(DB_SYNC_KEY_KEY, key.trim());
-    else window.sessionStorage.removeItem(DB_SYNC_KEY_KEY);
+    if (key.trim()) window.localStorage.setItem(DB_SYNC_KEY_KEY, key.trim());
+    else window.localStorage.removeItem(DB_SYNC_KEY_KEY);
   } catch {
     // ignore storage errors
   }
