@@ -39,6 +39,19 @@ import {
   syncCatalogCosts,
 } from './utils/bakeryLogic';
 import { pushQROrderStatus } from './utils/qrOrdersSync';
+import {
+  DbConflictError,
+  DbSyncMeta,
+  hashState,
+  loadDbSyncKey,
+  loadDbSyncMeta,
+  pullDbState,
+  pullLegacy,
+  pushDbState,
+  pushLegacy,
+  saveDbSyncKey,
+  saveDbSyncMeta,
+} from './utils/dbSync';
 import { Header } from './components/Header';
 import { NewOrderModal } from './components/NewOrderModal';
 import { OrderConfirmModal } from './components/OrderConfirmModal';
@@ -99,6 +112,15 @@ export default function App() {
     typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'idle'
   );
   const [qrSyncErrors, setQrSyncErrors] = useState<Record<string, string>>({});
+  const [syncKey, setSyncKey] = useState<string>(() => loadDbSyncKey());
+  const [syncMeta, setSyncMeta] = useState<DbSyncMeta>(() => loadDbSyncMeta());
+  const [syncConflict, setSyncConflict] = useState(false);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const metaRef = useRef(syncMeta);
+  metaRef.current = syncMeta;
+  const syncReadyRef = useRef(false);
+  const syncBusyRef = useRef(false);
 
   const pushToast = useCallback((message: string, kind: ToastKind = 'info') => {
     const id = `t_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
@@ -142,66 +164,147 @@ export default function App() {
     };
   }, []);
 
-  const saveSyncUrl = (url: string) => {
+  const updateSyncMeta = (meta: DbSyncMeta) => {
+    metaRef.current = meta;
+    setSyncMeta(meta);
+    saveDbSyncMeta(meta);
+  };
+
+  const saveSyncConfig = (url: string, key: string) => {
     setSyncUrl(url);
+    setSyncKey(key);
+    saveDbSyncKey(key);
     try {
-      if (url) {
-        window.localStorage.setItem(SYNC_URL_KEY, url);
-      } else {
-        window.localStorage.removeItem(SYNC_URL_KEY);
-      }
+      if (url) window.localStorage.setItem(SYNC_URL_KEY, url);
+      else window.localStorage.removeItem(SYNC_URL_KEY);
     } catch {
       // ignore storage errors
     }
+    syncReadyRef.current = false;
+    if (url && key) void pullFromCloud(url, key, { auto: true });
   };
 
-  const pushToCloud = async (url: string) => {
-    if (!navigator.onLine) {
-      setSyncStatus('offline');
-      pushToast('Sin conexión para sincronizar.', 'warning');
-      return;
-    }
-    setSyncStatus('saving');
-    try {
-      const payload = JSON.stringify({ ...state, kerikuraV3: true });
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: payload,
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      setSyncStatus('synced');
-      pushToast('Datos sincronizados con Google Sheets', 'success');
-    } catch {
-      setSyncStatus('error');
-      pushToast('Error al subir datos. Verifica la URL y permisos de Apps Script.', 'error');
-    }
+  const applyRemoteState = (data: AppState, version: number, updatedAt: string) => {
+    const defaults = createDefaultState();
+    const migrated = migrateStateToV2(data, defaults.catalog, defaults.recipes);
+    const next = applyWeeklyResetIfNeeded(migrated.state).state;
+    setState(next);
+    updateSyncMeta({
+      version,
+      updatedAt,
+      lastSyncAt: new Date().toISOString(),
+      hash: hashState(next),
+    });
+    setSyncConflict(false);
+    setSyncStatus('synced');
   };
 
-  const pullFromCloud = async (url: string) => {
+  const pushToCloud = async (
+    url: string,
+    key = syncKey,
+    opts: { force?: boolean; silent?: boolean } = {}
+  ) => {
     if (!navigator.onLine) {
       setSyncStatus('offline');
-      pushToast('Sin conexión para cargar datos.', 'warning');
+      if (!opts.silent) pushToast('Sin conexión para sincronizar.', 'warning');
       return;
     }
+    if (syncBusyRef.current) return;
+    syncBusyRef.current = true;
     setSyncStatus('saving');
     try {
-      const res = await fetch(url, { method: 'GET' });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as AppState & { kerikuraV3?: boolean };
-      if (!data || !Array.isArray(data.catalog)) {
-        throw new Error('Respuesta inválida');
+      const current = stateRef.current;
+      if (key) {
+        const result = await pushDbState(url, key, current, metaRef.current.version, opts.force);
+        updateSyncMeta({
+          version: result.version,
+          updatedAt: result.updatedAt,
+          lastSyncAt: new Date().toISOString(),
+          hash: hashState(current),
+        });
+        setSyncConflict(false);
+      } else {
+        await pushLegacy(url, current);
       }
-      const defaults = createDefaultState();
-      const migrated = migrateStateToV2(data, defaults.catalog, defaults.recipes);
-      setState(applyWeeklyResetIfNeeded(migrated.state).state);
       setSyncStatus('synced');
-      pushToast('Estado cargado desde Google Sheets', 'success');
-    } catch {
-      setSyncStatus('error');
-      pushToast('No se pudo cargar desde la nube. Revisa la URL de Apps Script.', 'error');
+      if (!opts.silent) pushToast('Datos sincronizados con Google Sheets', 'success');
+    } catch (err) {
+      if (err instanceof DbConflictError) {
+        setSyncConflict(true);
+        setSyncStatus('conflict');
+        pushToast('Conflicto: la nube cambió desde otro aparato. Abre Sync / Respaldo para elegir.', 'warning');
+      } else {
+        setSyncStatus('error');
+        if (!opts.silent) {
+          pushToast(err instanceof Error ? err.message : 'Error al subir datos.', 'error');
+        }
+      }
+    } finally {
+      syncBusyRef.current = false;
     }
   };
+
+  const pullFromCloud = async (
+    url: string,
+    key = syncKey,
+    opts: { auto?: boolean; force?: boolean } = {}
+  ) => {
+    if (!navigator.onLine) {
+      setSyncStatus('offline');
+      if (!opts.auto) pushToast('Sin conexión para cargar datos.', 'warning');
+      return;
+    }
+    if (syncBusyRef.current) return;
+    syncBusyRef.current = true;
+    setSyncStatus('saving');
+    try {
+      const result = key ? await pullDbState(url, key) : await pullLegacy(url);
+      const localDirty = metaRef.current.hash !== '' && hashState(stateRef.current) !== metaRef.current.hash;
+      if (
+        opts.auto &&
+        !opts.force &&
+        localDirty &&
+        result.version > metaRef.current.version
+      ) {
+        setSyncConflict(true);
+        setSyncStatus('conflict');
+        pushToast('Conflicto: este aparato y la nube cambiaron. Abre Sync / Respaldo para elegir.', 'warning');
+        return;
+      }
+      applyRemoteState(result.state, result.version, result.updatedAt);
+      if (!opts.auto) pushToast('Estado cargado desde Google Sheets', 'success');
+    } catch (err) {
+      setSyncStatus('error');
+      if (!opts.auto) {
+        pushToast(err instanceof Error ? err.message : 'No se pudo cargar desde la nube.', 'error');
+      }
+    } finally {
+      syncBusyRef.current = false;
+      syncReadyRef.current = true;
+    }
+  };
+
+  // Bajada automática al abrir (solo con clave segura configurada)
+  useEffect(() => {
+    if (syncUrl && syncKey) {
+      void pullFromCloud(syncUrl, syncKey, { auto: true });
+    } else {
+      syncReadyRef.current = true;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Subida automática con debounce tras cambios locales
+  useEffect(() => {
+    if (!syncUrl || !syncKey || syncConflict) return;
+    if (!syncReadyRef.current) return;
+    if (hashState(state) === metaRef.current.hash) return;
+    const timer = window.setTimeout(() => {
+      void pushToCloud(syncUrl, syncKey, { silent: true });
+    }, 2500);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state, syncUrl, syncKey, syncConflict]);
 
   const applyOrderDeductionToBakedStock = (
     prevStock: BakedStock,
@@ -1132,10 +1235,13 @@ export default function App() {
         onClose={() => setShowSync(false)}
         state={state}
         syncUrl={syncUrl}
+        syncKey={syncKey}
+        syncMeta={syncMeta}
+        syncConflict={syncConflict}
         syncStatus={syncStatus}
-        onSaveSyncUrl={saveSyncUrl}
-        onPullFromCloud={pullFromCloud}
-        onPushToCloud={pushToCloud}
+        onSaveSyncConfig={saveSyncConfig}
+        onPullFromCloud={(url, key, force) => pullFromCloud(url, key, { force })}
+        onPushToCloud={(url, key, force) => pushToCloud(url, key, { force })}
         onImportState={(newState) => {
           const defaults = createDefaultState();
           const migrated = migrateStateToV2(newState, defaults.catalog, defaults.recipes);

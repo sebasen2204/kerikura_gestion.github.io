@@ -71,8 +71,10 @@ export const Header: React.FC<HeaderProps> = ({
       ? 'Guardando...'
       : syncStatus === 'synced'
         ? 'Sincronizado'
-        : syncStatus === 'error'
-          ? 'Error Sync'
+        : syncStatus === 'conflict'
+          ? 'Conflicto Sync'
+          : syncStatus === 'error'
+            ? 'Error Sync'
           : syncStatus === 'offline'
             ? 'Sin conexión'
             : 'Sync / Respaldo';
@@ -80,7 +82,7 @@ export const Header: React.FC<HeaderProps> = ({
   const syncClass =
     syncStatus === 'synced'
       ? 'bg-cancha/30 border-cancha/70 text-tiza'
-      : syncStatus === 'error'
+      : syncStatus === 'error' || syncStatus === 'conflict'
         ? 'bg-cereza/35 border-cereza/70 text-tiza'
         : syncStatus === 'saving'
           ? 'bg-dorado/25 border-dorado/70 text-dorado'

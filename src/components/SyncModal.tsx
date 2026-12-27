@@ -8,6 +8,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { AppState, SyncStatus } from '../types';
+import { DbSyncMeta } from '../utils/dbSync';
 import { Modal, ConfirmDialog } from './Modal';
 import { downloadStandaloneHtml } from '../utils/exportStandaloneHtml';
 
@@ -16,10 +17,13 @@ interface SyncModalProps {
   onClose: () => void;
   state: AppState;
   syncUrl: string;
+  syncKey: string;
+  syncMeta: DbSyncMeta;
+  syncConflict: boolean;
   syncStatus: SyncStatus;
-  onSaveSyncUrl: (url: string) => void;
-  onPullFromCloud: (url: string) => Promise<void>;
-  onPushToCloud: (url: string) => Promise<void>;
+  onSaveSyncConfig: (url: string, key: string) => void;
+  onPullFromCloud: (url: string, key: string, force?: boolean) => Promise<void>;
+  onPushToCloud: (url: string, key: string, force?: boolean) => Promise<void>;
   onImportState: (newState: AppState) => void;
   onManualWeeklyReset: () => void;
   onResetAllData: () => void;
@@ -31,8 +35,11 @@ export const SyncModal: React.FC<SyncModalProps> = ({
   onClose,
   state,
   syncUrl,
+  syncKey,
+  syncMeta,
+  syncConflict,
   syncStatus,
-  onSaveSyncUrl,
+  onSaveSyncConfig,
   onPullFromCloud,
   onPushToCloud,
   onImportState,
@@ -41,14 +48,22 @@ export const SyncModal: React.FC<SyncModalProps> = ({
   onToast,
 }) => {
   const [urlInput, setUrlInput] = useState(syncUrl);
+  const [keyInput, setKeyInput] = useState(syncKey);
   const [confirmFactory, setConfirmFactory] = useState(false);
   const [confirmWeekly, setConfirmWeekly] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   const handleSaveUrl = () => {
     const trimmed = urlInput.trim();
-    onSaveSyncUrl(trimmed);
-    onToast(trimmed ? 'URL de sincronización guardada' : 'URL de sincronización eliminada', 'info');
+    onSaveSyncConfig(trimmed, keyInput.trim());
+    onToast(
+      trimmed && keyInput.trim()
+        ? 'Sincronización automática segura activada'
+        : trimmed
+          ? 'URL guardada sin clave: solo sincronización manual antigua'
+          : 'Sincronización eliminada',
+      'info'
+    );
   };
 
   const handleExportJson = () => {
@@ -94,9 +109,11 @@ export const SyncModal: React.FC<SyncModalProps> = ({
         ? 'Sincronizado con éxito'
         : syncStatus === 'error'
           ? 'Error en la sincronización'
-          : syncStatus === 'offline'
-            ? 'Sin conexión a internet'
-            : 'Pendiente de sincronizar';
+          : syncStatus === 'conflict'
+            ? 'Conflicto: elige qué versión queda'
+            : syncStatus === 'offline'
+              ? 'Sin conexión a internet'
+              : 'Pendiente de sincronizar';
 
   return (
     <>
@@ -117,10 +134,32 @@ export const SyncModal: React.FC<SyncModalProps> = ({
               <span className="text-[11px] font-semibold text-cacao/65">{statusText}</span>
             </div>
             <p className="text-xs text-cacao/70 leading-relaxed">
-              Pega la URL de implementación de tu Web App de Google Apps Script para respaldar
-              (POST <code className="bg-crema px-1 rounded">text/plain</code>) y recuperar (GET) tu
-              estado con bandera <code className="bg-crema px-1 rounded">kerikuraV3: true</code>.
+              Pega la URL de implementación y tu clave de sincronización (la misma en
+              teléfono e iPad). Con clave, la app baja al abrir y sube sola tras cada
+              cambio; la clave viaja en el cuerpo del mensaje, nunca en la URL.
             </p>
+            {syncMeta.lastSyncAt && (
+              <p className="text-[11px] text-cacao/60">
+                Última sincronización: {new Date(syncMeta.lastSyncAt).toLocaleString()} · versión nube {syncMeta.version}
+              </p>
+            )}
+            {syncConflict && (
+              <div className="rounded-lg border border-cereza/40 bg-cereza/10 p-3 space-y-2">
+                <p className="text-xs font-semibold text-cacao">
+                  Conflicto: este aparato y la nube tienen cambios distintos. Elige cuál queda:
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" onClick={() => onPullFromCloud(urlInput.trim(), keyInput.trim(), true)}
+                    className="px-3 py-1.5 rounded-lg bg-cacao text-tiza text-xs font-semibold cursor-pointer">
+                    Usar la nube
+                  </button>
+                  <button type="button" onClick={() => onPushToCloud(urlInput.trim(), keyInput.trim(), true)}
+                    className="px-3 py-1.5 rounded-lg bg-cereza text-tiza text-xs font-semibold cursor-pointer">
+                    Usar este aparato
+                  </button>
+                </div>
+              </div>
+            )}
             <div className="flex flex-col sm:flex-row gap-2">
               <input
                 type="url"
@@ -135,14 +174,23 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                 onClick={handleSaveUrl}
                 className="px-3.5 py-2 rounded-lg bg-cacao text-tiza text-xs font-semibold hover:bg-cacao/90 whitespace-nowrap cursor-pointer"
               >
-                Guardar URL
+                Guardar
               </button>
             </div>
+            <input
+              type="password"
+              value={keyInput}
+              onChange={(e) => setKeyInput(e.target.value)}
+              placeholder="Clave de sincronización (DB_STATE_KEY)"
+              aria-label="Clave de sincronización"
+              autoComplete="off"
+              className="w-full rounded-lg border border-cacao/20 bg-crema/40 px-3 py-2 text-xs focus:border-dorado focus:outline-none focus:ring-2 focus:ring-dorado/40"
+            />
             <div className="flex flex-wrap gap-2 pt-1">
               <button
                 type="button"
                 disabled={!urlInput.trim() || syncStatus === 'saving'}
-                onClick={() => onPushToCloud(urlInput.trim())}
+                onClick={() => onPushToCloud(urlInput.trim(), keyInput.trim())}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-cancha text-tiza text-xs font-semibold hover:bg-cancha/90 disabled:opacity-45 cursor-pointer"
               >
                 <CloudUpload className="h-3.5 w-3.5" />
@@ -151,7 +199,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
               <button
                 type="button"
                 disabled={!urlInput.trim() || syncStatus === 'saving'}
-                onClick={() => onPullFromCloud(urlInput.trim())}
+                onClick={() => onPullFromCloud(urlInput.trim(), keyInput.trim())}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-cacao/20 bg-white text-cacao text-xs font-semibold hover:bg-crema disabled:opacity-45 cursor-pointer"
               >
                 <CloudDownload className="h-3.5 w-3.5" />

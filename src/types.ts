@@ -14,7 +14,7 @@ export type TabId =
 
 export type UnitType = 'g' | 'kg' | 'ml' | 'l' | 'uds';
 
-export type SyncStatus = 'idle' | 'saving' | 'synced' | 'error' | 'offline';
+export type SyncStatus = 'idle' | 'saving' | 'synced' | 'error' | 'offline' | 'conflict';
 
 export interface ComboComponent {
   catalogId: string;
