@@ -169,6 +169,18 @@ function parseAppsScriptResponse(text: string): {
   }
 }
 
+/** El script viejo solo listaba por GET con la clave en la URL; la app nueva
+ * lista por POST para no exponerla. Si el script en vivo aún es el viejo,
+ * responde «Acción no reconocida»: hay que pegar Pedidos_QR.seguro.gs e
+ * implementar una versión nueva. No hay compatibilidad segura sin eso. */
+export function explainScriptError(raw: unknown): string {
+  const message = String(raw ?? '').trim();
+  if (normalizeName(message).includes('accion no reconocida')) {
+    return 'Tu Apps Script sigue con la versión vieja: pega Pedidos_QR.seguro.gs, crea la propiedad OWNER_PIN con tu clave nueva e implementa una versión nueva. La app ya no manda la clave en la URL.';
+  }
+  return message || 'Acceso denegado: revisa tu clave.';
+}
+
 function parseOrderItems(
   rawItems: unknown,
   catalog: CatalogItem[],
@@ -273,7 +285,7 @@ export async function testQRConnection(
       if (parsed.json.ok === false || parsed.json.error) {
         return {
           ok: false,
-          message: String(parsed.json.error || parsed.json.message || 'OWNER_PIN incorrecto.'),
+          message: explainScriptError(parsed.json.error || parsed.json.message || 'OWNER_PIN incorrecto.'),
         };
       }
       const list = Array.isArray(parsed.json.pedidos)
@@ -338,7 +350,7 @@ export async function fetchQROrders(
   if (json && typeof json === 'object' && !Array.isArray(json)) {
     const obj = json as Record<string, unknown>;
     if (obj.ok === false || obj.error) {
-      throw new Error(String(obj.error || obj.message || 'Acceso denegado: revisa tu OWNER_PIN.'));
+      throw new Error(explainScriptError(obj.error || obj.message || 'Acceso denegado: revisa tu clave.'));
     }
   }
 
@@ -466,7 +478,7 @@ export async function pushQROrderStatus(
       const parsed = parseAppsScriptResponse(text);
       if (parsed.json && !Array.isArray(parsed.json)) {
         if (parsed.json.ok === false || parsed.json.error) {
-          lastError = String(parsed.json.error || parsed.json.message || 'No se pudo actualizar en Sheets.');
+          lastError = explainScriptError(parsed.json.error || parsed.json.message || 'No se pudo actualizar en Sheets.');
         } else {
           return { ok: true, estado };
         }

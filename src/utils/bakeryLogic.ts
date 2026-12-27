@@ -249,25 +249,81 @@ export function computeProductionTrays(pedidos: Pedido[]): ProductionTraysSummar
  * actualiza tasa BCV a 1000, precios oficiales y fotos por defecto,
  * conservando pedidos, inventario, recetas, socios, objetivos y fotos personalizadas.
  */
+/** Clave canónica de receta: las versiones viejas guardaban los mismos
+ * productos con IDs distintos, así que deduplicar solo por id duplicaba. */
+function recipeCanonicalKey(recipe: Recipe): string {
+  const id = normalizeName(recipe.id).replace(/[^a-z0-9]/g, '');
+  const name = normalizeName(recipe.name);
+  if (id.includes('redvelvet') || name.includes('red velvet')) return 'red_velvet';
+  if (id.includes('ganache') || name.includes('ganache')) return 'ganache';
+  if (id.includes('craquelada') || name.includes('craquelada')) return 'craqueladas';
+  if (id.includes('rol') || name.includes('roles de canela') || name.includes('rol de canela')) return 'roles';
+  if (id.includes('chisp') || name.includes('galletas normales') || name.includes('chispas')) return 'chispas';
+  return `id:${recipe.id}`;
+}
+
+/** Una receta por producto: prefiere la oficial (id de defaults) y conserva
+ * las notas que el usuario haya escrito en la copia vieja. Recetas propias
+ * no oficiales se conservan tal cual. */
+function dedupeRecipes(recipes: Recipe[], defaultRecipes: Recipe[]): Recipe[] {
+  const officialIds = new Set(defaultRecipes.map((r) => r.id));
+  const byKey = new Map<string, Recipe>();
+  const order: string[] = [];
+  for (const recipe of recipes) {
+    const key = recipeCanonicalKey(recipe);
+    const existing = byKey.get(key);
+    if (!existing) {
+      byKey.set(key, recipe);
+      order.push(key);
+      continue;
+    }
+    const keepOfficial = officialIds.has(recipe.id) && !officialIds.has(existing.id);
+    const kept = keepOfficial ? recipe : existing;
+    const dropped = keepOfficial ? existing : recipe;
+    byKey.set(key, {
+      ...kept,
+      notes: kept.notes?.trim() ? kept.notes : dropped.notes,
+    });
+  }
+  return order.map((key) => byKey.get(key)!);
+}
+
+function dedupeCatalog(catalog: CatalogItem[], defaultCatalog: CatalogItem[]): CatalogItem[] {
+  const officialIds = new Set(defaultCatalog.map((c) => c.id));
+  const byKey = new Map<string, CatalogItem>();
+  const order: string[] = [];
+  for (const item of catalog) {
+    const key = officialIds.has(item.id) ? item.id : `id:${item.id}`;
+    if (!byKey.has(key)) order.push(key);
+    if (!byKey.has(key) || officialIds.has(item.id)) byKey.set(key, item);
+  }
+  return order.map((key) => byKey.get(key)!);
+}
+
 export function migrateStateToV2(
   state: AppState,
   defaultCatalog: CatalogItem[],
   defaultRecipes: Recipe[] = []
 ): { state: AppState; didMigrate: boolean } {
-  const catalogIds = new Set(state.catalog.map((c) => c.id));
+  const dedupedCatalog = dedupeCatalog(state.catalog, defaultCatalog);
+  const dedupedRecipes = dedupeRecipes(state.recipes ?? [], defaultRecipes);
+  const hadDuplicates =
+    dedupedCatalog.length !== state.catalog.length ||
+    dedupedRecipes.length !== (state.recipes ?? []).length;
+  const catalogIds = new Set(dedupedCatalog.map((c) => c.id));
   const missingCatalog = defaultCatalog.filter((c) => !catalogIds.has(c.id));
-  const recipeIds = new Set((state.recipes ?? []).map((r) => r.id));
-  const missingRecipes = defaultRecipes.filter((r) => !recipeIds.has(r.id));
+  const recipeKeys = new Set(dedupedRecipes.map(recipeCanonicalKey));
+  const missingRecipes = defaultRecipes.filter((r) => !recipeKeys.has(recipeCanonicalKey(r)));
   const officialLabels: [string, string, string] = ['Reinversión', 'Ahorro USDT', 'Personal'];
   const labelsOld = JSON.stringify(state.splitLabels) !== JSON.stringify(officialLabels);
   const needsFulfillmentBackfill = state.pedidos.some((p) => !p.fulfillmentStatus);
   const needsBrandUpdate = (state.brandVersion ?? 0) < BRAND_VERSION;
-  if (!needsBrandUpdate && !needsFulfillmentBackfill && !missingCatalog.length && !missingRecipes.length && !labelsOld) {
+  if (!needsBrandUpdate && !needsFulfillmentBackfill && !missingCatalog.length && !missingRecipes.length && !labelsOld && !hadDuplicates) {
     return { state, didMigrate: false };
   }
   const defaultMap = new Map(defaultCatalog.map((c) => [c.id, c]));
   const today = getTodayISO();
-  const nextCatalog = state.catalog.map((item) => {
+  const nextCatalog = dedupedCatalog.map((item) => {
     const def = defaultMap.get(item.id);
     return {
       ...item,
@@ -288,7 +344,7 @@ export function migrateStateToV2(
       brandVersion: BRAND_VERSION,
       splitLabels: officialLabels,
       catalog: [...nextCatalog, ...missingCatalog],
-      recipes: [...(state.recipes ?? []), ...missingRecipes],
+      recipes: [...dedupedRecipes, ...missingRecipes],
       bakedStock: { ...EMPTY_BAKED_STOCK, ...(state.bakedStock ?? {}) },
       pedidos: state.pedidos.map((ped) =>
         ped.fulfillmentStatus ? ped : { ...ped, fulfillmentStatus: 'confirmado' as FulfillmentStatus, statusUpdatedAt: ped.statusUpdatedAt ?? today }
