@@ -254,4 +254,5 @@ export interface AppState {
   customPhotos: Record<string, string>;
   proj: ProjectionState;
   brandVersion?: number;
+  appliedFixes?: string[];
 }

@@ -22,6 +22,7 @@ import {
   convertToBaseQty,
   createDefaultState,
   getTodayISO,
+  isHouseSalt,
   normalizeName,
   SYNC_URL_KEY,
 } from './data/defaultState';
@@ -665,6 +666,7 @@ export default function App() {
       );
       for (const r of prev.recipes) {
         for (const ing of r.ingredients) {
+          if (isHouseSalt(ing.name)) continue; // sal de casa: no va a inventario
           const b = convertToBaseQty(ing.usedQty, ing.unit);
           const key = `${normalizeName(ing.name)}__${b.unit}`;
           if (existingKeys.has(key)) continue;
@@ -749,6 +751,7 @@ export default function App() {
       const newMovements = [...prev.invMovements];
 
       for (const ing of recipe.ingredients) {
+        if (isHouseSalt(ing.name)) continue; // sal de casa: no se descuenta
         const reqBase = convertToBaseQty(ing.usedQty * batches, ing.unit);
         const key = `${normalizeName(ing.name)}__${reqBase.unit}`;
         const idx = nextInv.findIndex((i) => {

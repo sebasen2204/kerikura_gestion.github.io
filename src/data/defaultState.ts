@@ -70,12 +70,45 @@ export function getDayLabelFromISO(iso: string): string {
 }
 
 export function normalizeName(raw: string): string {
-  return raw
+  let n = raw
     .trim()
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
-    .replace(/\s+/g, ' ');
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  // Alias receta <-> inventario (28 dic 2026): mismo insumo, distinto nombre.
+  const alias: Record<string, string> = {
+    'sal': 'sal',
+    'cacao en polvo': 'cacao',
+    'gotas de chocolate blanco': 'gotas blancas',
+    'gotas chocolate blanco': 'gotas blancas',
+    'gotas de chocolate negro': 'gotas de chocolate negro',
+    'gotas de choco negras': 'gotas de chocolate negro',
+    'chispas de chocolate': 'gotas de chocolate negro',
+    'harina de trigo': 'harina',
+    'harina repostera': 'harina',
+    'esencia de vainilla': 'vainilla',
+    'leche liquida completa': 'leche',
+    'leche completa': 'leche',
+    'canela molida': 'canela',
+    'aceite vegetal': 'aceite',
+    'colorante en gel rojo': 'colorante rojo',
+    'matequilla': 'margarina mavesa',
+    'mantequilla': 'margarina mavesa',
+    'azucar blanca': 'azucar blanca',
+  };
+  if (alias[n]) return alias[n];
+  if (n.startsWith('queso crema')) return 'queso crema';
+  if (n.startsWith('azucar glass')) return 'azucar glass';
+  if (n.startsWith('harina')) return 'harina';
+  return n;
+}
+
+/** Sal de casa (regla Sebastián): nunca bloquea una receta ni se descuenta del inventario. */
+export function isHouseSalt(raw: string): boolean {
+  return normalizeName(raw) === 'sal';
 }
 
 export function getBaseUnit(unit: UnitType): 'g' | 'ml' | 'uds' {

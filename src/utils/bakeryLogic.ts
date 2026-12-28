@@ -20,6 +20,7 @@ import {
   getBaseUnit,
   getMondayKey,
   getTodayISO,
+  isHouseSalt,
   normalizeName,
   OFFICIAL_DEFAULT_IMAGES,
   OFFICIAL_PRICES_V2,
@@ -306,11 +307,62 @@ function dedupeCatalog(catalog: CatalogItem[], defaultCatalog: CatalogItem[]): C
   return order.map((key) => byKey.get(key)!);
 }
 
+
+const FIX_28DIC = 'factura-dispro-00066924-chispitas-cuarto-2026-12-28';
+/** 28 dic 2026: factura Dispro gotas Kron 250 g (Bs 3.160,14) ya cargada por
+ * Sebastián (+250 g) y tanda 1/4 de Chispitas hecha sin restar por el bloqueo
+ * de la sal. Resta 1/4 de la receta oficial una sola vez; sal no se descuenta. */
+function applyFix28Dic(state: AppState): { state: AppState; did: boolean } {
+  if ((state.appliedFixes ?? []).includes(FIX_28DIC)) return { state, did: false };
+  const inv = state.inventario ?? [];
+  const qtyOf = (name: string) => inv.filter((i) => normalizeName(i.name) === name).reduce((a, i) => a + i.qty, 0);
+  const alreadyLogged = (state.recetasRealizadas ?? []).some((r) => r.date === '2026-12-28' && r.recipeId === 'rec_chispas' && Math.abs(r.batches - 0.25) < 0.001);
+  // Solo si el estado es el de antes de restar (gotas 250 recién compradas, Mavesa 125).
+  if (alreadyLogged || qtyOf('gotas de chocolate negro') < 250 || qtyOf('margarina mavesa') < 125) {
+    return { state: { ...state, appliedFixes: [...(state.appliedFixes ?? []), FIX_28DIC] }, did: true };
+  }
+  const deduct: Record<string, number> = {
+    'margarina mavesa': 125, 'azucar blanca': 50, 'azucar morena': 50,
+    'levadura': 2.5, 'maicena': 5, 'huevos': 0.75, 'vainilla': 3,
+    'harina': 225, 'gotas de chocolate negro': 125, 'bicarbonato de sodio': 1.25,
+    'bolsas celofan 8x12': 8.25,
+  };
+  const movements = [...(state.invMovements ?? [])];
+  const inventario = inv.map((item) => {
+    const key = normalizeName(item.name);
+    let next = { ...item };
+    if (key === 'gotas de chocolate negro') {
+      next = { ...next, costPerBaseBs: Math.round((3160.14 / 250) * 10000) / 10000, provider: 'Dispro Alimentos', brand: 'Kron', updatedAt: '2026-12-28' };
+    }
+    const d = deduct[key];
+    if (d) {
+      next = { ...next, qty: Math.max(0, Math.round((next.qty - d) * 100) / 100), updatedAt: '2026-12-28' };
+      movements.unshift({ id: `mov_fix28_${key.replace(/[^a-z0-9]+/g, '_')}`, date: '2026-12-28', itemName: item.name, delta: -d, unit: item.unit, reason: 'Producción: Galletas Normales (Chispas) (x0.25)', type: 'salida' as const });
+    }
+    return next;
+  });
+  return {
+    did: true,
+    state: {
+      ...state,
+      appliedFixes: [...(state.appliedFixes ?? []), FIX_28DIC],
+      inventario,
+      invMovements: movements.slice(0, 80),
+      recetasRealizadas: [
+        { id: 'rr_20261228_cuarto', date: '2026-12-28', recipeId: 'rec_chispas', recipeName: 'Galletas Normales (Chispas)', batches: 0.25, costUsd: 3.71 },
+        ...(state.recetasRealizadas ?? []),
+      ],
+    },
+  };
+}
+
 export function migrateStateToV2(
   state: AppState,
   defaultCatalog: CatalogItem[],
   defaultRecipes: Recipe[] = []
 ): { state: AppState; didMigrate: boolean } {
+  const fix28 = applyFix28Dic(state);
+  state = fix28.state;
   const dedupedCatalog = dedupeCatalog(state.catalog, defaultCatalog);
   const dedupedRecipes = dedupeRecipes(state.recipes ?? [], defaultRecipes);
   const hadDuplicates =
@@ -327,7 +379,7 @@ export function migrateStateToV2(
   const hasOrphanOrderItems = state.pedidos.some((p) => p.items?.some((i) => ORPHAN_CATALOG_IDS.has(i.catalogId)));
   const seedRecipeIds = new Set((state.recipes ?? []).filter((r) => OFFICIAL_RECIPE_IDS.has(r.id) && (r.ingredients?.some((i) => SEED_PROVIDERS.has(i.provider) || SEED_BRANDS.has(i.brand)) || (r.id === 'rec_roles' && !(r.notes ?? '').includes('fermentación principal')) || ((r.id === 'rec_chispas' || r.id === 'rec_craqueladas') && r.bakeTemp !== '180 °C') || (r.id === 'rec_ganache' && !(r.notes ?? '').includes('20-30 min')))).map((r) => r.id));
   const needsBrandUpdate = (state.brandVersion ?? 0) < BRAND_VERSION;
-  if (!needsBrandUpdate && !needsFulfillmentBackfill && !missingCatalog.length && !missingRecipes.length && !labelsOld && !hadDuplicates && !hasOrphanCatalog && !hasOrphanOrderItems && !seedRecipeIds.size) {
+  if (!fix28.did && !needsBrandUpdate && !needsFulfillmentBackfill && !missingCatalog.length && !missingRecipes.length && !labelsOld && !hadDuplicates && !hasOrphanCatalog && !hasOrphanOrderItems && !seedRecipeIds.size) {
     return { state, didMigrate: false };
   }
   const defaultMap = new Map(defaultCatalog.map((c) => [c.id, c]));
@@ -625,6 +677,7 @@ export function computeShoppingList(
     if (!recipe) continue;
 
     for (const ing of recipe.ingredients) {
+      if (isHouseSalt(ing.name)) continue; // sal de casa: no se compra ni bloquea
       const usedBase = convertToBaseQty(ing.usedQty * entry.batches, ing.unit);
       const pkgBase = convertToBaseQty(ing.pkgQty, ing.unit);
       const key = `${normalizeName(ing.name)}__${usedBase.unit}`;
@@ -685,7 +738,7 @@ export function calcMaxBatchesForRecipe(
   let limiting: string | null = null;
 
   for (const ing of recipe.ingredients) {
-    if (ing.usedQty <= 0) continue;
+    if (ing.usedQty <= 0 || isHouseSalt(ing.name)) continue;
     const reqBase = convertToBaseQty(ing.usedQty, ing.unit);
     const key = `${normalizeName(ing.name)}__${reqBase.unit}`;
     const avail = stockMap.get(key) ?? 0;
@@ -715,6 +768,7 @@ export function checkRecipeStock(
   const shortages: Array<{ name: string; needed: number; available: number; unit: 'g' | 'ml' | 'uds' }> = [];
 
   for (const ing of recipe.ingredients) {
+    if (isHouseSalt(ing.name)) continue; // sal de casa: nunca bloquea
     const reqBase = convertToBaseQty(ing.usedQty * batches, ing.unit);
     const key = `${normalizeName(ing.name)}__${reqBase.unit}`;
     const avail = stockMap.get(key) ?? 0;
