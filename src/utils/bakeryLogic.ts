@@ -356,6 +356,33 @@ function applyFix28Dic(state: AppState): { state: AppState; did: boolean } {
   };
 }
 
+/** 28 dic 2026: colorante Red Velvet en ml (Sebastián): 4 ml masa completa,
+ * escala proporcional (1/4 = 1 ml). Coincide con inventario en ml.
+ * No toca pedidos ni stock horneado. */
+function applyColoranteMlFix(state: AppState): { state: AppState; did: boolean } {
+  let did = false;
+  const recipes = (state.recipes ?? []).map((r) => {
+    if (r.id !== 'rec_red_velvet') return r;
+    const ingredients = (r.ingredients ?? []).map((i) => {
+      if (normalizeName(i.name) !== 'colorante rojo') return i;
+      if (i.unit === 'ml' && i.usedQty === 4) return i;
+      did = true;
+      return { ...i, pkgQty: 4, usedQty: 4, unit: 'ml' as const };
+    });
+    const notes = (r.notes ?? '').includes('Colorante rojo: 4 ml')
+      ? r.notes
+      : `${r.notes ?? ''} Colorante rojo: 4 ml en la masa completa (Sebastián 28/12/2026); escala proporcional, 1/4 de tanda = 1 ml.`.trim();
+    if (notes !== r.notes) did = true;
+    return { ...r, ingredients, notes };
+  });
+  const inventario = (state.inventario ?? []).map((item) => {
+    if (normalizeName(item.name) !== 'colorante rojo' || item.unit === 'ml') return item;
+    did = true;
+    return { ...item, unit: 'ml' as const };
+  });
+  return did ? { state: { ...state, recipes, inventario }, did } : { state, did };
+}
+
 export function migrateStateToV2(
   state: AppState,
   defaultCatalog: CatalogItem[],
@@ -363,6 +390,8 @@ export function migrateStateToV2(
 ): { state: AppState; didMigrate: boolean } {
   const fix28 = applyFix28Dic(state);
   state = fix28.state;
+  const coloranteFix = applyColoranteMlFix(state);
+  state = coloranteFix.state;
   const dedupedCatalog = dedupeCatalog(state.catalog, defaultCatalog);
   const dedupedRecipes = dedupeRecipes(state.recipes ?? [], defaultRecipes);
   const hadDuplicates =
@@ -379,7 +408,7 @@ export function migrateStateToV2(
   const hasOrphanOrderItems = state.pedidos.some((p) => p.items?.some((i) => ORPHAN_CATALOG_IDS.has(i.catalogId)));
   const seedRecipeIds = new Set((state.recipes ?? []).filter((r) => OFFICIAL_RECIPE_IDS.has(r.id) && (r.ingredients?.some((i) => SEED_PROVIDERS.has(i.provider) || SEED_BRANDS.has(i.brand)) || (r.id === 'rec_roles' && !(r.notes ?? '').includes('fermentación principal')) || ((r.id === 'rec_chispas' || r.id === 'rec_craqueladas') && r.bakeTemp !== '180 °C') || (r.id === 'rec_ganache' && !(r.notes ?? '').includes('20-30 min')))).map((r) => r.id));
   const needsBrandUpdate = (state.brandVersion ?? 0) < BRAND_VERSION;
-  if (!fix28.did && !needsBrandUpdate && !needsFulfillmentBackfill && !missingCatalog.length && !missingRecipes.length && !labelsOld && !hadDuplicates && !hasOrphanCatalog && !hasOrphanOrderItems && !seedRecipeIds.size) {
+  if (!fix28.did && !coloranteFix.did && !needsBrandUpdate && !needsFulfillmentBackfill && !missingCatalog.length && !missingRecipes.length && !labelsOld && !hadDuplicates && !hasOrphanCatalog && !hasOrphanOrderItems && !seedRecipeIds.size) {
     return { state, didMigrate: false };
   }
   const defaultMap = new Map(defaultCatalog.map((c) => [c.id, c]));

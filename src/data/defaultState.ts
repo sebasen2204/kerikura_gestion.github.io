@@ -335,7 +335,7 @@ export function createDefaultState(): AppState {
         yieldUnitName: 'uds',
         bakeTemp: '180 °C',
         bakeTime: '16-20 min',
-        notes: 'Sin vinagre (actualizado 24/12/2026). Congelar bolitas de 15 g de queso crema y refrigerar masa armada mín. 1 hora. Rendimiento: 12 por bandeja.',
+        notes: 'Sin vinagre (actualizado 24/12/2026). Colorante rojo: 4 ml en la masa completa (Sebastián 28/12/2026); escala proporcional, 1/4 de tanda = 1 ml. Congelar bolitas de 15 g de queso crema y refrigerar masa armada mín. 1 hora. Rendimiento: 12 por bandeja.',
         ingredients: [
           { id: 'ing_rv_1', name: 'Margarina Mavesa', pkgPriceBs: 1783.1, pkgQty: 250, usedQty: 500, unit: 'g', provider: 'Dispro Alimentos', brand: 'Mavesa' },
           { id: 'ing_rv_2', name: 'Azúcar Blanca', pkgPriceBs: 2812.06, pkgQty: 1000, usedQty: 200, unit: 'g', provider: 'Farmatodo', brand: 'Montalbán' },
@@ -343,7 +343,7 @@ export function createDefaultState(): AppState {
           { id: 'ing_rv_4', name: 'Harina Repostera', pkgPriceBs: 1090.73, pkgQty: 1000, usedQty: 855, unit: 'g', provider: 'Dispro Alimentos', brand: 'Aveiro' },
           { id: 'ing_rv_5', name: 'Cacao en Polvo', pkgPriceBs: 29057.97, pkgQty: 800, usedQty: 45, unit: 'g', provider: 'MercadoLibre', brand: 'KKO Real' },
           { id: 'ing_rv_6', name: 'Gotas Chocolate Blanco', pkgPriceBs: 3157.61, pkgQty: 250, usedQty: 400, unit: 'g', provider: 'Dispro Alimentos', brand: 'Kron' },
-          { id: 'ing_rv_7', name: 'Colorante en Gel Rojo', pkgPriceBs: 2849.55, pkgQty: 1, usedQty: 1, unit: 'uds', provider: 'Dispro Alimentos', brand: 'Arte Sheila' },
+          { id: 'ing_rv_7', name: 'Colorante en Gel Rojo', pkgPriceBs: 2849.55, pkgQty: 4, usedQty: 4, unit: 'ml', provider: 'Dispro Alimentos', brand: 'Arte Sheila' },
           { id: 'ing_rv_8', name: 'Queso Crema (Relleno)', pkgPriceBs: 12148.11, pkgQty: 360, usedQty: 360, unit: 'g', provider: 'Farmatodo', brand: 'Bufikrim' },
           { id: 'ing_rv_9', name: 'Azúcar Glass (Relleno)', pkgPriceBs: 6561.48, pkgQty: 900, usedQty: 120, unit: 'g', provider: "Plaza's", brand: 'Montalbán' },
           { id: 'ing_rv_10', name: 'Maicena', pkgPriceBs: 4686.77, pkgQty: 400, usedQty: 20, unit: 'g', provider: 'Farmatodo', brand: 'Americana' },
