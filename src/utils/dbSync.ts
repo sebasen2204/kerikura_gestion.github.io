@@ -107,20 +107,33 @@ async function parseDbResponse(res: Response): Promise<Record<string, unknown>> 
   }
 }
 
-async function postDb(url: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
-  let res: Response;
-  try {
-    // text/plain evita el preflight CORS que Apps Script no responde en Safari/iPad.
-    res = await fetch(cleanScriptUrl(url), {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      redirect: 'follow',
-      cache: 'no-store',
-      body: JSON.stringify(body),
-    });
-  } catch (err) {
-    throw networkError(err);
+async function fetchScript(url: string, init: RequestInit): Promise<Response> {
+  // Safari/iPad a veces corta la redirección de Apps Script con «Load failed»
+  // aunque el servidor responde bien; reintentar unas veces lo resuelve.
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      return await fetch(cleanScriptUrl(url), {
+        ...init,
+        redirect: 'follow',
+        cache: 'no-store',
+        credentials: 'omit',
+      });
+    } catch (err) {
+      lastErr = err;
+      if (attempt < 2) await new Promise((r) => setTimeout(r, 900 * (attempt + 1)));
+    }
   }
+  throw networkError(lastErr);
+}
+
+async function postDb(url: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
+  // text/plain evita el preflight CORS que Apps Script no responde en Safari/iPad.
+  const res = await fetchScript(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(body),
+  });
   return parseDbResponse(res);
 }
 
@@ -174,29 +187,17 @@ export async function pushDbState(
 
 /** Compatibilidad transitoria sin clave: comportamiento anterior, solo manual. */
 export async function pullLegacy(url: string): Promise<DbPullResult> {
-  let res: Response;
-  try {
-    res = await fetch(cleanScriptUrl(url), { method: 'GET', redirect: 'follow', cache: 'no-store' });
-  } catch (err) {
-    throw networkError(err);
-  }
+  const res = await fetchScript(url, { method: 'GET' });
   const data = (await parseDbResponse(res)) as AppState & { kerikuraV3?: boolean };
   if (!Array.isArray(data.catalog)) throw new Error('Respuesta inválida de Apps Script.');
   return { state: data, version: 0, updatedAt: '' };
 }
 
 export async function pushLegacy(url: string, state: AppState): Promise<void> {
-  let res: Response;
-  try {
-    res = await fetch(cleanScriptUrl(url), {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      redirect: 'follow',
-      cache: 'no-store',
-      body: JSON.stringify({ ...state, kerikuraV3: true }),
-    });
-  } catch (err) {
-    throw networkError(err);
-  }
+  const res = await fetchScript(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ ...state, kerikuraV3: true }),
+  });
   if (!res.ok) throw new Error(`Apps Script respondió HTTP ${res.status}. Revisa la implementación y vuelve a intentar.`);
 }
