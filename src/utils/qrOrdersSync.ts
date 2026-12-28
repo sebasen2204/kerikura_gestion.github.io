@@ -18,8 +18,11 @@ export interface QRConfig {
 export function loadQRConfig(): QRConfig {
   try {
     const savedUrl = window.localStorage.getItem(PEDIDOS_QR_URL_KEY);
-    window.localStorage.removeItem(PEDIDOS_QR_PIN_KEY);
-    const savedPin = window.sessionStorage.getItem(PEDIDOS_QR_PIN_KEY);
+    // Clave guardada por aparato (localStorage): no reingresar en cada apertura.
+    // Migra la clave de sesión anterior si existe.
+    const savedPin = window.localStorage.getItem(PEDIDOS_QR_PIN_KEY)
+      ?? window.sessionStorage.getItem(PEDIDOS_QR_PIN_KEY);
+    if (savedPin) window.localStorage.setItem(PEDIDOS_QR_PIN_KEY, savedPin);
     return {
       url: savedUrl && savedUrl.trim() ? savedUrl.trim() : DEFAULT_PEDIDOS_QR_URL,
       pin: savedPin ?? '',
@@ -32,8 +35,9 @@ export function loadQRConfig(): QRConfig {
 export function saveQRConfig(config: QRConfig): void {
   try {
     window.localStorage.setItem(PEDIDOS_QR_URL_KEY, config.url.trim());
-    window.localStorage.removeItem(PEDIDOS_QR_PIN_KEY);
-    window.sessionStorage.setItem(PEDIDOS_QR_PIN_KEY, config.pin.trim());
+    if (config.pin.trim()) window.localStorage.setItem(PEDIDOS_QR_PIN_KEY, config.pin.trim());
+    else window.localStorage.removeItem(PEDIDOS_QR_PIN_KEY);
+    window.sessionStorage.removeItem(PEDIDOS_QR_PIN_KEY);
   } catch {
     // ignore storage errors
   }

@@ -284,15 +284,35 @@ export default function App() {
     }
   };
 
-  // Bajada automática al abrir (solo con clave segura configurada)
+  // Bajada automática al abrir y al volver a la app (enfocar / visible / online).
+  // En iPad/teléfono la app suele quedar en segundo plano sin recargar:
+  // sin esto, el pedido nuevo no aparece hasta tocar «Cargar desde la nube».
   useEffect(() => {
-    if (syncUrl && syncKey) {
-      void pullFromCloud(syncUrl, syncKey, { auto: true });
-    } else {
+    if (!syncUrl || !syncKey) {
       syncReadyRef.current = true;
+      return;
     }
+    let lastPull = 0;
+    const pullThrottled = () => {
+      const now = Date.now();
+      if (now - lastPull < 8000 || syncBusyRef.current) return;
+      lastPull = now;
+      void pullFromCloud(syncUrl, syncKey, { auto: true });
+    };
+    pullThrottled();
+    const onVisible = () => { if (document.visibilityState === 'visible') pullThrottled(); };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', pullThrottled);
+    window.addEventListener('online', pullThrottled);
+    window.addEventListener('pageshow', pullThrottled);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', pullThrottled);
+      window.removeEventListener('online', pullThrottled);
+      window.removeEventListener('pageshow', pullThrottled);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [syncUrl, syncKey]);
 
   // Subida automática con debounce tras cambios locales
   useEffect(() => {
