@@ -3,7 +3,7 @@ import { AppState, UnitType } from '../types';
 export const STORAGE_KEY = 'kerikura_app_v3_clean';
 export const SYNC_URL_KEY = 'ke_rikura_sync_url';
 export const DEFAULT_BCV = 1000;
-export const BRAND_VERSION = 2;
+export const BRAND_VERSION = 3;
 
 export const OFFICIAL_PRICES_V2: Record<string, number> = {
   chispas: 2.0,
@@ -280,7 +280,7 @@ export function createDefaultState(): AppState {
         yieldUnitName: 'rol',
         bakeTemp: '[PENDIENTE]',
         bakeTime: '[PENDIENTE]',
-        notes: 'Frosting queso crema + azúcar glass. Fermentación, temperatura y horneado [PENDIENTE] (ID 10). Fuente: Copy of Galletas.',
+        notes: 'Proceso Sebastián 28/12/2026: fermentación principal leche + levadura + azúcar tapado 30 min; masa y levado 1,5-2 h; formar roles y tapados donde horneará 15 min aprox.; horneado [PENDIENTE medir tiempo y temperatura]. Frosting queso crema + azúcar glass. Fuente: Copy of Galletas.',
         ingredients: [
           { id: 'ing_ro_1', name: 'Leche Líquida Completa', pkgPriceBs: 3749.42, pkgQty: 1000, usedQty: 250, unit: 'ml', provider: '[PENDIENTE]', brand: '[PENDIENTE]' },
           { id: 'ing_ro_2', name: 'Azúcar Blanca', pkgPriceBs: 2812.06, pkgQty: 1000, usedQty: 50, unit: 'g', provider: '[PENDIENTE]', brand: '[PENDIENTE]' },
