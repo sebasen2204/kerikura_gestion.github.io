@@ -325,7 +325,7 @@ export function migrateStateToV2(
   const needsFulfillmentBackfill = state.pedidos.some((p) => !p.fulfillmentStatus);
   const hasOrphanCatalog = state.catalog.some((c) => ORPHAN_CATALOG_IDS.has(c.id));
   const hasOrphanOrderItems = state.pedidos.some((p) => p.items?.some((i) => ORPHAN_CATALOG_IDS.has(i.catalogId)));
-  const seedRecipeIds = new Set((state.recipes ?? []).filter((r) => OFFICIAL_RECIPE_IDS.has(r.id) && (r.ingredients?.some((i) => SEED_PROVIDERS.has(i.provider) || SEED_BRANDS.has(i.brand)) || (r.id === 'rec_roles' && !(r.notes ?? '').includes('fermentación principal')) || ((r.id === 'rec_chispas' || r.id === 'rec_craqueladas') && r.bakeTemp !== '180 °C') || (r.id === 'rec_ganache' && !(r.notes ?? '').includes('Grande Rellena: hornear 180')))).map((r) => r.id));
+  const seedRecipeIds = new Set((state.recipes ?? []).filter((r) => OFFICIAL_RECIPE_IDS.has(r.id) && (r.ingredients?.some((i) => SEED_PROVIDERS.has(i.provider) || SEED_BRANDS.has(i.brand)) || (r.id === 'rec_roles' && !(r.notes ?? '').includes('fermentación principal')) || ((r.id === 'rec_chispas' || r.id === 'rec_craqueladas') && r.bakeTemp !== '180 °C') || (r.id === 'rec_ganache' && !(r.notes ?? '').includes('20-30 min')))).map((r) => r.id));
   const needsBrandUpdate = (state.brandVersion ?? 0) < BRAND_VERSION;
   if (!needsBrandUpdate && !needsFulfillmentBackfill && !missingCatalog.length && !missingRecipes.length && !labelsOld && !hadDuplicates && !hasOrphanCatalog && !hasOrphanOrderItems && !seedRecipeIds.size) {
     return { state, didMigrate: false };

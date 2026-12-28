@@ -328,7 +328,7 @@ export function createDefaultState(): AppState {
         yieldUnitName: 'porción',
         bakeTemp: 'Baño María',
         bakeTime: '8-10 min',
-        notes: 'Ganache 310 g: 15 g por galleta, 10 g relleno + 5 g cobertura. Grande Rellena: hornear 180 °C, tiempo [PENDIENTE confirmar 20-30 min vs 1 h] (dictado 28/12/2026). Fuente: Copy of Galletas.',
+        notes: 'Ganache 310 g: 15 g por galleta, 10 g relleno + 5 g cobertura. Grande Rellena: hornear 180 °C, 20-30 min (confirmado por Sebastián 28/12/2026). Fuente: Copy of Galletas.',
         ingredients: [
           { id: 'ing_ga_1', name: 'Gotas de Chocolate Negro', pkgPriceBs: 5800, pkgQty: 500, usedQty: 250, unit: 'g', provider: 'La Repostería de Guatire', brand: '[PENDIENTE]' },
           { id: 'ing_ga_2', name: 'Margarina Mavesa', pkgPriceBs: 1783.1, pkgQty: 250, usedQty: 60, unit: 'g', provider: 'Dispro Alimentos', brand: 'Mavesa' },
