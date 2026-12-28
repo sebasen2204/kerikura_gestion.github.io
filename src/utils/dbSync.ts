@@ -80,16 +80,48 @@ export function saveDbSyncMeta(meta: DbSyncMeta): void {
   }
 }
 
+function cleanScriptUrl(url: string): string {
+  const clean = url.trim();
+  if (!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec(?:\?.*)?$/.test(clean)) {
+    throw new Error('La URL de sincronización no es válida: debe ser la dirección completa de Apps Script que termina en /exec.');
+  }
+  return clean;
+}
+
+function networkError(err: unknown): Error {
+  const detail = err instanceof Error ? err.message : '';
+  return new Error(
+    `No se pudo conectar con Apps Script${detail ? ` (${detail})` : ''}. Revisa tu internet, que la URL /exec esté completa y activa, y que la implementación tenga acceso «Cualquier usuario». Luego recarga la app y reintenta.`
+  );
+}
+
+async function parseDbResponse(res: Response): Promise<Record<string, unknown>> {
+  if (!res.ok) throw new Error(`Apps Script respondió HTTP ${res.status}. Revisa la implementación y vuelve a intentar.`);
+  const text = await res.text();
+  try {
+    const data = JSON.parse(text) as Record<string, unknown>;
+    if (!data || typeof data !== 'object') throw new Error('invalid');
+    return data;
+  } catch {
+    throw new Error('Apps Script no devolvió datos válidos. Revisa que pegaste el script combinado completo e implementaste una versión nueva.');
+  }
+}
+
 async function postDb(url: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify(body),
-  });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const data = (await res.json()) as Record<string, unknown>;
-  if (!data || typeof data !== 'object') throw new Error('Respuesta inválida de Apps Script.');
-  return data;
+  let res: Response;
+  try {
+    // text/plain evita el preflight CORS que Apps Script no responde en Safari/iPad.
+    res = await fetch(cleanScriptUrl(url), {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      redirect: 'follow',
+      cache: 'no-store',
+      body: JSON.stringify(body),
+    });
+  } catch (err) {
+    throw networkError(err);
+  }
+  return parseDbResponse(res);
 }
 
 const OLD_SCRIPT_MSG =
@@ -142,18 +174,29 @@ export async function pushDbState(
 
 /** Compatibilidad transitoria sin clave: comportamiento anterior, solo manual. */
 export async function pullLegacy(url: string): Promise<DbPullResult> {
-  const res = await fetch(url, { method: 'GET' });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const data = (await res.json()) as AppState & { kerikuraV3?: boolean };
-  if (!data || !Array.isArray(data.catalog)) throw new Error('Respuesta inválida');
+  let res: Response;
+  try {
+    res = await fetch(cleanScriptUrl(url), { method: 'GET', redirect: 'follow', cache: 'no-store' });
+  } catch (err) {
+    throw networkError(err);
+  }
+  const data = (await parseDbResponse(res)) as AppState & { kerikuraV3?: boolean };
+  if (!Array.isArray(data.catalog)) throw new Error('Respuesta inválida de Apps Script.');
   return { state: data, version: 0, updatedAt: '' };
 }
 
 export async function pushLegacy(url: string, state: AppState): Promise<void> {
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({ ...state, kerikuraV3: true }),
-  });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  let res: Response;
+  try {
+    res = await fetch(cleanScriptUrl(url), {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      redirect: 'follow',
+      cache: 'no-store',
+      body: JSON.stringify({ ...state, kerikuraV3: true }),
+    });
+  } catch (err) {
+    throw networkError(err);
+  }
+  if (!res.ok) throw new Error(`Apps Script respondió HTTP ${res.status}. Revisa la implementación y vuelve a intentar.`);
 }
