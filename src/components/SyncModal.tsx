@@ -8,7 +8,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { AppState, SyncStatus } from '../types';
-import { DbSyncMeta } from '../utils/dbSync';
+import { DbSyncMeta, diagnoseDbSync, testDbSyncConnection } from '../utils/dbSync';
 import { Modal, ConfirmDialog } from './Modal';
 import { downloadStandaloneHtml } from '../utils/exportStandaloneHtml';
 
@@ -186,7 +186,20 @@ export const SyncModal: React.FC<SyncModalProps> = ({
               autoComplete="off"
               className="w-full rounded-lg border border-cacao/20 bg-crema/40 px-3 py-2 text-xs focus:border-dorado focus:outline-none focus:ring-2 focus:ring-dorado/40"
             />
+            <p className="text-[11px] text-cacao/60">
+              Diagnóstico: URL {diagnoseDbSync(urlInput, keyInput).urlTail} · clave de {diagnoseDbSync(urlInput, keyInput).keyLength} caracteres · datos {(JSON.stringify(state).length / 1024).toFixed(1)} KB
+            </p>
             <div className="flex flex-wrap gap-2 pt-1">
+              <button type="button" disabled={!urlInput.trim()}
+                onClick={async () => { try { onToast(await testDbSyncConnection(urlInput.trim(), keyInput.trim()), 'success'); } catch (e) { onToast(e instanceof Error ? e.message : 'Sin conexión', 'error'); } }}
+                className="px-3.5 py-2 rounded-lg border border-cacao/20 bg-white text-cacao text-xs font-semibold cursor-pointer">
+                Probar conexión
+              </button>
+              <button type="button"
+                onClick={async () => { try { const regs = await navigator.serviceWorker?.getRegistrations?.() ?? []; await Promise.all(regs.map(r => r.update())); if ('caches' in window) { const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k))); } onToast('Caché limpiada: recarga la app', 'success'); } catch { onToast('No se pudo limpiar la caché', 'error'); } }}
+                className="px-3.5 py-2 rounded-lg border border-cacao/20 bg-white text-cacao text-xs font-semibold cursor-pointer">
+                Limpiar caché / actualizar app
+              </button>
               <button
                 type="button"
                 disabled={!urlInput.trim() || syncStatus === 'saving'}

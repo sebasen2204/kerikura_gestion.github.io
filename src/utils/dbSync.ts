@@ -117,7 +117,6 @@ async function fetchScript(url: string, init: RequestInit): Promise<Response> {
         ...init,
         redirect: 'follow',
         cache: 'no-store',
-        credentials: 'omit',
       });
     } catch (err) {
       lastErr = err;
@@ -200,4 +199,24 @@ export async function pushLegacy(url: string, state: AppState): Promise<void> {
     body: JSON.stringify({ ...state, kerikuraV3: true }),
   });
   if (!res.ok) throw new Error(`Apps Script respondió HTTP ${res.status}. Revisa la implementación y vuelve a intentar.`);
+}
+
+export interface DbSyncDiagnostic { urlTail: string; keyLength: number; }
+export function diagnoseDbSync(url: string, key: string): DbSyncDiagnostic {
+  const clean = url.trim();
+  return { urlTail: clean ? `…${clean.slice(-18)}` : '(sin URL)', keyLength: key.trim().length };
+}
+/** Prueba pequeña: pull con la clave; si la clave no coincide, el servidor
+ * responde «Clave incorrecta.» y eso también prueba que hay conexión. */
+export async function testDbSyncConnection(url: string, key: string): Promise<string> {
+  try {
+    const r = await pullDbState(url, key);
+    return `Conexión OK: nube versión ${r.version}.`;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : '';
+    if (msg.toLowerCase().includes('clave incorrecta')) {
+      return 'Conexión OK, pero la clave no coincide con DB_STATE_KEY.';
+    }
+    throw err;
+  }
 }
