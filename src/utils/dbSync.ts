@@ -212,6 +212,17 @@ export async function pullDbState(url: string, key: string): Promise<DbPullResul
   }
   const state = data.state as (AppState & { kerikuraV3?: boolean }) | undefined;
   if (state && Array.isArray(state.catalog)) {
+    // Las fotos incrustadas son locales: al bajar, conserva las de este
+    // aparato para que la nube (sin fotos) no las borre.
+    try {
+      const raw = window.localStorage.getItem('kerikura_app_v3_clean');
+      const local = raw ? (JSON.parse(raw) as AppState) : null;
+      if (local?.customPhotos) {
+        state.customPhotos = { ...(state.customPhotos ?? {}), ...local.customPhotos };
+      }
+    } catch {
+      // ignore storage errors
+    }
     return {
       state,
       version: Number(data.version) || 0,
