@@ -288,11 +288,17 @@ function dedupeRecipes(recipes: Recipe[], defaultRecipes: Recipe[]): Recipe[] {
   return order.map((key) => byKey.get(key)!);
 }
 
+const ORPHAN_CATALOG_IDS = new Set(['prod_rec_284188']);
+const SEED_PROVIDERS = new Set(['Makro','Abasto La Plaza','Distribuidora Central','Casa Pastelera','Empaques Express','Avícola Norte']);
+const SEED_BRANDS = new Set(['Llanera','Mary','Savoy Pro','Granja Real','Mazeite','Robin Hood','Campestre','Saf-Instant','Iberia','Paisana','Kraft Pro','Nestlé','El Rey']);
+const OFFICIAL_RECIPE_IDS = new Set(['rec_chispas','rec_craqueladas','rec_roles','rec_ganache']);
+
 function dedupeCatalog(catalog: CatalogItem[], defaultCatalog: CatalogItem[]): CatalogItem[] {
   const officialIds = new Set(defaultCatalog.map((c) => c.id));
   const byKey = new Map<string, CatalogItem>();
   const order: string[] = [];
   for (const item of catalog) {
+    if (ORPHAN_CATALOG_IDS.has(item.id)) continue;
     const key = officialIds.has(item.id) ? item.id : `id:${item.id}`;
     if (!byKey.has(key)) order.push(key);
     if (!byKey.has(key) || officialIds.has(item.id)) byKey.set(key, item);
@@ -317,8 +323,11 @@ export function migrateStateToV2(
   const officialLabels: [string, string, string] = ['Reinversión', 'Ahorro USDT', 'Personal'];
   const labelsOld = JSON.stringify(state.splitLabels) !== JSON.stringify(officialLabels);
   const needsFulfillmentBackfill = state.pedidos.some((p) => !p.fulfillmentStatus);
+  const hasOrphanCatalog = state.catalog.some((c) => ORPHAN_CATALOG_IDS.has(c.id));
+  const hasOrphanOrderItems = state.pedidos.some((p) => p.items?.some((i) => ORPHAN_CATALOG_IDS.has(i.catalogId)));
+  const seedRecipeIds = new Set((state.recipes ?? []).filter((r) => OFFICIAL_RECIPE_IDS.has(r.id) && r.ingredients?.some((i) => SEED_PROVIDERS.has(i.provider) || SEED_BRANDS.has(i.brand))).map((r) => r.id));
   const needsBrandUpdate = (state.brandVersion ?? 0) < BRAND_VERSION;
-  if (!needsBrandUpdate && !needsFulfillmentBackfill && !missingCatalog.length && !missingRecipes.length && !labelsOld && !hadDuplicates) {
+  if (!needsBrandUpdate && !needsFulfillmentBackfill && !missingCatalog.length && !missingRecipes.length && !labelsOld && !hadDuplicates && !hasOrphanCatalog && !hasOrphanOrderItems && !seedRecipeIds.size) {
     return { state, didMigrate: false };
   }
   const defaultMap = new Map(defaultCatalog.map((c) => [c.id, c]));
@@ -344,11 +353,20 @@ export function migrateStateToV2(
       brandVersion: BRAND_VERSION,
       splitLabels: officialLabels,
       catalog: [...nextCatalog, ...missingCatalog],
-      recipes: [...dedupedRecipes, ...missingRecipes],
+      recipes: [...dedupedRecipes.map((r) => {
+        if (!seedRecipeIds.has(r.id)) return r;
+        const def = defaultRecipes.find((d) => d.id === r.id);
+        return def ? { ...def, notes: r.notes?.trim() && !/45 min|tibios|Congelar bolitas/.test(r.notes) ? r.notes : def.notes } : r;
+      }), ...missingRecipes],
       bakedStock: { ...EMPTY_BAKED_STOCK, ...(state.bakedStock ?? {}) },
-      pedidos: state.pedidos.map((ped) =>
-        ped.fulfillmentStatus ? ped : { ...ped, fulfillmentStatus: 'confirmado' as FulfillmentStatus, statusUpdatedAt: ped.statusUpdatedAt ?? today }
-      ),
+      pedidos: state.pedidos.map((ped) => {
+        const items = (ped.items ?? []).map((i) => ORPHAN_CATALOG_IDS.has(i.catalogId)
+          ? { ...i, catalogId: 'red_velvet', name: 'Red Velvet Rellena', unitCostUsd: 0.96 }
+          : i);
+        const costUsd = Math.round(items.reduce((a, i) => a + i.qty * i.unitCostUsd, 0) * 100) / 100;
+        const base = { ...ped, items, costUsd };
+        return ped.fulfillmentStatus ? base : { ...base, fulfillmentStatus: 'confirmado' as FulfillmentStatus, statusUpdatedAt: ped.statusUpdatedAt ?? today };
+      }),
     },
   };
 }
