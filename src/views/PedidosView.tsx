@@ -356,6 +356,7 @@ export const PedidosView: React.FC<PedidosViewProps> = ({
                       {pedido.paymentReport?.amount ? ` · ${pedido.paymentReport.currency === 'Bs' ? 'Bs' : '$'} ${pedido.paymentReport.amount.toLocaleString('es-VE')}` : ''}
                       {pedido.paymentReport?.bank ? ` · ${pedido.paymentReport.bank}` : ''}
                       {pedido.paymentReport?.phone ? ` · tel. …${pedido.paymentReport.phone.replace(/\D/g, '').slice(-4)}` : ''})
+                      {pedido.paymentReport?.proofUrl ? <> · <a href={pedido.paymentReport.proofUrl} target="_blank" rel="noreferrer" className="font-bold text-cancha underline">Ver captura</a></> : ''}
                       {socio ? ` · Reparte: ${socio.name}` : ''}
                       {pedido.notes ? ` · Nota: ${pedido.notes}` : ''}
                     </p>

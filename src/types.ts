@@ -82,6 +82,8 @@ export interface PaymentReport {
   currency?: 'Bs' | 'USD';
   bank?: string;
   phone?: string;
+  proofUrl?: string;
+  reportedAt?: string;
 }
 
 export interface Pedido {

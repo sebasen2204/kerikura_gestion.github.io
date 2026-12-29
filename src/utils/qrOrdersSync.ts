@@ -98,6 +98,8 @@ function parsePaymentReport(row: Record<string, unknown>, notaRaw: string): Paym
     currency: (clean(getField(row, 'paymentCurrency', 'Pago_Moneda', 'pagoMoneda') ?? noteMatch?.[4]) as 'Bs' | 'USD' | undefined),
     bank: clean(getField(row, 'paymentBank', 'Pago_Banco', 'pagoBanco') ?? noteMatch?.[6]),
     phone: clean(getField(row, 'paymentPhone', 'Pago_Telefono', 'pagoTelefono') ?? noteMatch?.[7]),
+    proofUrl: clean(getField(row, 'paymentProofUrl', 'Pago_Captura_URL')),
+    reportedAt: clean(getField(row, 'paymentReportedAt', 'Pago_Reportado_En')),
   };
 }
 
