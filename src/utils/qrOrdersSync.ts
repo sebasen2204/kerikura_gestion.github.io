@@ -1,4 +1,4 @@
-import { CatalogItem, FulfillmentStatus, OrderItem, PaymentMethod, Pedido } from '../types';
+import { CatalogItem, FulfillmentStatus, OrderItem, PaymentMethod, PaymentReport, Pedido } from '../types';
 import { getDayLabelFromISO, getTodayISO, normalizeName } from '../data/defaultState';
 
 export const PEDIDOS_QR_URL_KEY = 'kerikura_pedidos_qr_url';
@@ -71,6 +71,34 @@ function mapPaymentMethod(raw: unknown): PaymentMethod {
   if (s.includes('efectivo') || s.includes('cash') || s.includes('usd')) return 'Efectivo USD';
   if (s.includes('mixto')) return 'Mixto';
   return 'Pago Móvil';
+}
+
+function parsePaymentReport(row: Record<string, unknown>, notaRaw: string): PaymentReport | undefined {
+  const rawMethod = String(getField(row, 'paymentMethod', 'Pago_Metodo', 'pagoMetodo') ?? '').trim();
+  const rawStatus = normalizeName(String(getField(row, 'paymentStatus', 'Pago_Estado', 'pagoEstado') ?? ''));
+  const noteMatch = notaRaw.match(/PAGO (REPORTADO|PENDIENTE) \| Método: ([^|]+)(?:\| Ref: ([^|]+))?(?:\| Monto: (Bs|USD) ([0-9.,]+))?(?:\| Banco: ([^|]+))?(?:\| Teléfono emisor: ([^|]+))?/i);
+  if (!rawMethod && !noteMatch) return undefined;
+  const methodText = rawMethod || noteMatch?.[2]?.trim() || '';
+  const reported = rawStatus ? rawStatus.includes('reportado') : noteMatch?.[1]?.toUpperCase() === 'REPORTADO';
+  const method = normalizeName(methodText).includes('entregar')
+    ? 'Pagar al entregar' as const
+    : mapPaymentMethod(methodText);
+  const amountRaw = getField(row, 'paymentAmount', 'Pago_Monto', 'pagoMonto') ?? noteMatch?.[5];
+  const amount = Number(String(amountRaw ?? '').replace(',', '.')) || undefined;
+  const clean = (v: unknown) => {
+    const t = String(v ?? '').trim();
+    return t && t !== '-' ? t : undefined;
+  };
+  return {
+    method,
+    reported,
+    status: reported ? 'reportado' : 'pendiente',
+    reference: clean(getField(row, 'paymentReference', 'Pago_Referencia', 'pagoReferencia') ?? noteMatch?.[3]),
+    amount,
+    currency: (clean(getField(row, 'paymentCurrency', 'Pago_Moneda', 'pagoMoneda') ?? noteMatch?.[4]) as 'Bs' | 'USD' | undefined),
+    bank: clean(getField(row, 'paymentBank', 'Pago_Banco', 'pagoBanco') ?? noteMatch?.[6]),
+    phone: clean(getField(row, 'paymentPhone', 'Pago_Telefono', 'pagoTelefono') ?? noteMatch?.[7]),
+  };
 }
 
 function normalizeDateISO(raw: unknown): string {
@@ -391,7 +419,10 @@ export async function fetchQROrders(
     const totalFromSheet = Number(
       String(getField(row, 'totalUsd', 'Total_USD', 'total_usd', 'total') ?? 0).replace(',', '.')
     );
-    const method = mapPaymentMethod(getField(row, 'method', 'Metodo', 'metodo'));
+    const paymentReport = parsePaymentReport(row, notaRaw);
+    const method = paymentReport && paymentReport.method !== 'Pagar al entregar'
+      ? paymentReport.method
+      : 'Pago Móvil';
     const fulfillmentStatus = mapFulfillmentStatus(getField(row, 'status', 'Estado', 'estado'));
 
     const { items, computedCostUsd, computedTotalUsd } = parseOrderItems(
@@ -408,7 +439,8 @@ export async function fetchQROrders(
     const noteParts: string[] = [];
     if (rawCode) noteParts.push(`QR ${rawCode}`);
     if (rawHora) noteParts.push(rawHora);
-    if (notaRaw) noteParts.push(notaRaw);
+    const cleanNote = notaRaw.split(' || ').filter((part) => !/^PAGO (REPORTADO|PENDIENTE) \|/i.test(part.trim())).join(' · ');
+    if (cleanNote) noteParts.push(cleanNote);
 
     result.push({
       id,
@@ -425,6 +457,7 @@ export async function fetchQROrders(
       status: 'pendiente',
       fulfillmentStatus,
       notes: noteParts.join(' · '),
+      paymentReport,
     });
   }
 

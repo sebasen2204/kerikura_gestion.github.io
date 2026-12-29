@@ -348,10 +348,14 @@ export const PedidosView: React.FC<PedidosViewProps> = ({
 
                     <p className="text-[11px] text-cacao/60">
                       Pago:{' '}
-                      <strong className={pedido.status === 'pagado' ? 'text-cancha' : 'text-cereza'}>
-                        {pedido.status === 'pagado' ? 'Pagado' : 'Pendiente'}
+                      <strong className={pedido.status === 'pagado' ? 'text-cancha' : pedido.paymentReport?.reported ? 'text-[#b45309]' : 'text-cereza'}>
+                        {pedido.status === 'pagado' ? 'Pagado verificado' : pedido.paymentReport?.reported ? 'Reportado por verificar' : 'Pendiente'}
                       </strong>{' '}
-                      ({pedido.method})
+                      ({pedido.paymentReport?.method ?? pedido.method}
+                      {pedido.paymentReport?.reference ? ` · Ref. ${pedido.paymentReport.reference}` : ''}
+                      {pedido.paymentReport?.amount ? ` · ${pedido.paymentReport.currency === 'Bs' ? 'Bs' : '$'} ${pedido.paymentReport.amount.toLocaleString('es-VE')}` : ''}
+                      {pedido.paymentReport?.bank ? ` · ${pedido.paymentReport.bank}` : ''}
+                      {pedido.paymentReport?.phone ? ` · tel. …${pedido.paymentReport.phone.replace(/\D/g, '').slice(-4)}` : ''})
                       {socio ? ` · Reparte: ${socio.name}` : ''}
                       {pedido.notes ? ` · Nota: ${pedido.notes}` : ''}
                     </p>

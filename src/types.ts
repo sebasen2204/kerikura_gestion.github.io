@@ -73,6 +73,17 @@ export type OrderStatus = 'pendiente' | 'pagado';
 export type FulfillmentStatus = 'confirmado' | 'en_produccion' | 'en_camino' | 'entregado';
 export type PaymentMethod = 'Pago Móvil' | 'Efectivo USD' | 'Zelle' | 'Mixto';
 
+export interface PaymentReport {
+  method: PaymentMethod | 'Pagar al entregar';
+  reported: boolean;
+  status: 'reportado' | 'pendiente';
+  reference?: string;
+  amount?: number;
+  currency?: 'Bs' | 'USD';
+  bank?: string;
+  phone?: string;
+}
+
 export interface Pedido {
   id: string;
   date: string; // YYYY-MM-DD
@@ -90,6 +101,7 @@ export interface Pedido {
   statusUpdatedAt?: string;
   socioId?: string;
   notes?: string;
+  paymentReport?: PaymentReport;
 }
 
 export interface Socio {

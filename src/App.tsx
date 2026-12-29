@@ -521,7 +521,7 @@ export default function App() {
     const freshCount = incoming.filter((p) => !existingMap.has(p.id)).length;
     const updatedCount = incoming.filter((p) => {
       const cur = existingMap.get(p.id);
-      return cur && cur.fulfillmentStatus !== p.fulfillmentStatus;
+      return cur && (cur.fulfillmentStatus !== p.fulfillmentStatus || JSON.stringify(cur.paymentReport ?? null) !== JSON.stringify(p.paymentReport ?? null));
     }).length;
 
     if (freshCount === 0 && updatedCount === 0) {
@@ -536,8 +536,14 @@ export default function App() {
       const syncedExisting = prev.pedidos.map((p) => {
         const inc = incomingMap.get(p.id);
         if (!inc) return p;
-        if (inc.fulfillmentStatus !== p.fulfillmentStatus) {
-          return { ...p, fulfillmentStatus: inc.fulfillmentStatus };
+        if (inc.fulfillmentStatus !== p.fulfillmentStatus || inc.paymentReport) {
+          return {
+            ...p,
+            fulfillmentStatus: inc.fulfillmentStatus,
+            method: inc.method,
+            paymentReport: inc.paymentReport ?? p.paymentReport,
+            notes: inc.notes ?? p.notes,
+          };
         }
         return p;
       });
